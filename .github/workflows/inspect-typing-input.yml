@@ -1,0 +1,39 @@
+name: Inspect Amanda typing input
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - ".github/workflows/inspect-typing-input.yml"
+      - "tools/typing-inspector/**"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  inspect:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-dotnet@v6
+        with:
+          dotnet-version: 11.0.x
+      - name: Download and extract managed Unity assembly
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p build
+          curl -fL --retry 3 \
+            "https://github.com/768ull/Amanda-The-Adventurer-Pilot-Episode-Android/releases/download/Amanda/Amanda.The.Adventurer.Android.apk" \
+            -o build/original.apk
+          unzip -p build/original.apk assets/bin/Data/Managed/Assembly-CSharp.dll > build/Assembly-CSharp.dll
+          test -s build/Assembly-CSharp.dll
+      - name: Inspect typing and keyboard code
+        run: dotnet run --project tools/typing-inspector/TypingInspector.csproj --configuration Release -- build/Assembly-CSharp.dll build/typing-input-report.txt
+      - uses: actions/upload-artifact@v7
+        with:
+          name: Amanda-typing-input-inspection
+          path: build/typing-input-report.txt
+          if-no-files-found: error
+          retention-days: 7
