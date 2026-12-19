@@ -1,4 +1,4 @@
-name: Inspect Amanda typing input
+name: Inspect Amanda quit and pause flow
 
 on:
   push:
@@ -29,11 +29,11 @@ jobs:
             -o build/original.apk
           unzip -p build/original.apk assets/bin/Data/Managed/Assembly-CSharp.dll > build/Assembly-CSharp.dll
           test -s build/Assembly-CSharp.dll
-      - name: Inspect typing and keyboard code
-        run: dotnet run --project tools/typing-inspector/TypingInspector.csproj --configuration Release -- build/Assembly-CSharp.dll build/typing-input-report.txt
+      - name: Inspect quit confirmation and pause-menu code
+        run: dotnet run --project tools/typing-inspector/TypingInspector.csproj --configuration Release -- build/Assembly-CSharp.dll build/quit-flow-report.txt
       - uses: actions/upload-artifact@v7
         with:
-          name: Amanda-typing-input-inspection
+          name: Amanda-quit-flow-inspection
           path: build/typing-input-report.txt
           if-no-files-found: error
           retention-days: 7
