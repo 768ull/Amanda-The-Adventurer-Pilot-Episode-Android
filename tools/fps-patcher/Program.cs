@@ -185,6 +185,12 @@ var setVirtualControlsPaused = new MethodReference(
 };
 setVirtualControlsPaused.Parameters.Add(new ParameterDefinition(module.TypeSystem.Boolean));
 
+var menuManager = module.Types.FirstOrDefault(t => t.FullName == "MenuManager");
+if (menuManager is null)
+{
+    Console.Error.WriteLine("MenuManager was not found; refusing to patch pause controls.");
+    return 12;
+}
 var pauseGame = menuManager.Methods.FirstOrDefault(m => m.Name == "PauseGame" && m.HasBody);
 if (pauseGame is null || pauseGame.Body.Instructions.Count == 0)
 {
