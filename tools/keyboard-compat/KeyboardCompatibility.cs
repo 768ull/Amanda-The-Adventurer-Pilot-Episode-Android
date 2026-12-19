@@ -238,7 +238,7 @@ public static class PausedVirtualControlsCompatibility
                     continue;
 
                 // Exclude prefab/assets returned by FindObjectsOfTypeAll.
-                if (string.IsNullOrEmpty(behaviour.gameObject.scene.name))
+                if (!behaviour.gameObject.activeInHierarchy)
                     continue;
 
                 yield return behaviour;
@@ -320,7 +320,7 @@ public static class PauseButtonCompatibility
                 continue;
 
             if (component.gameObject.name != "Pause Button" ||
-                string.IsNullOrEmpty(component.gameObject.scene.name))
+                !component.gameObject.activeInHierarchy)
                 continue;
 
             found = true;
