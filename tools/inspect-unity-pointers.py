@@ -1,10 +1,14 @@
 import os
 import sys
+import shutil
 import UnityPy
 
 root = sys.argv[1]
 report_dir = sys.argv[2]
 os.makedirs(report_dir, exist_ok=True)
+video_path = os.path.join(os.environ.get('GITHUB_WORKSPACE', '.'), 'Screen_Recording_20261219_132723.mp4')
+if os.path.isfile(video_path):
+    shutil.copy2(video_path, report_dir)
 env = UnityPy.load(root)
 objects = list(env.objects)
 
