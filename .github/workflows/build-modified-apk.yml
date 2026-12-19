@@ -221,11 +221,12 @@ jobs:
         run: |
           set -euo pipefail
           cat > build/output/release-notes.md <<'EOF'
-          ## Amanda The Adventurer (Pilot Episode) — FPS Removed + Keyboard and Pause/Touch Controls Fix
+          ## Amanda The Adventurer (Pilot Episode) — FPS Overlay + Keyboard + Quit Dialog Fix (Original Controls Preserved)
 
           - Removed the FPS counter by disabling only the ShowFPS and TMP text components; their GameObjects and any shared HUD/input components remain active.
           - Preserved the separate FPSBypass component and its 144 FPS frame pacing setting.
-          - Fixed Android physical-keyboard input: detects hardware keyboards and configures TMP to hide the soft keyboard only while hardware input is present.\n          - Removed per-frame re-selection / reactivation of the typing field, preventing focus flicker and interrupted character entry.
+          - Fixed Android physical-keyboard input: detects hardware keyboards and configures TMP to hide the soft keyboard only while hardware input is present.
+          - Removed per-frame re-selection / reactivation of the typing field, preventing focus flicker and interrupted character entry.
           - Kept the original “Are you sure you want to quit?” confirmation window. The No control now calls the original CloseConfirmationWindowButton method; Yes continues to call Application.Quit().
           - Preserved the original MenuManager.Update, MenuManager.PauseGame, and MenuManager.Start methods without injecting pause-button hooks.
           - Rewired TouchButton, TouchJoystick, TouchPad components and the original Pause action mapping are left untouched. Virtual movement and the Power/Pause control remain under the original game logic.
