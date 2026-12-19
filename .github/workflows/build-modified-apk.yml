@@ -33,9 +33,6 @@ jobs:
           distribution: temurin
           java-version: "17"
 
-      - name: Set up Android build tools
-        uses: android-actions/setup-android@v3
-
       - name: Download original APK
         shell: bash
         run: |
