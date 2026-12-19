@@ -9,6 +9,8 @@ except Exception as exc:
     raise
 
 root = sys.argv[1]
+report_dir = os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(os.path.dirname(root))),), "report")
+os.makedirs(report_dir, exist_ok=True)
 env = UnityPy.load(root)
 objects = list(env.objects)
 print("Unity objects:", len(objects))
@@ -112,7 +114,7 @@ for go_id, comps in components.items():
     if "Rewired.Demos.TouchButtonExample" in classes:
         touch_buttons.append(go_id)
 
-with open(os.path.join(os.path.dirname(root), "report", "unity-pause-hierarchy.txt"), "w", encoding="utf-8") as f:
+with open(os.path.join(report_dir, "unity-pause-hierarchy.txt"), "w", encoding="utf-8") as f:
     f.write(f"Unity objects: {len(objects)}\\n")
     f.write(f"GameObjects: {len(gameobjects)}; TouchButtonExample: {len(touch_buttons)}; CustomControllerDemo: {len(demos)}\\n\\n")
     for go_id, demo in demos:
@@ -134,4 +136,4 @@ with open(os.path.join(os.path.dirname(root), "report", "unity-pause-hierarchy.t
             cls_names = ", ".join(c["class"] for c in components.get(go_id, []))
             f.write(f"  {full_path(go_id)} | components: {cls_names}\\n")
 
-print(open(os.path.join(os.path.dirname(root), "report", "unity-pause-hierarchy.txt"), encoding="utf-8").read())
+print(open(os.path.join(report_dir, "unity-pause-hierarchy.txt"), encoding="utf-8").read())
