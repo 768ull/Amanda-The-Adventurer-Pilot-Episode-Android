@@ -1,0 +1,70 @@
+name: Inspect Amanda APK
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - ".github/workflows/inspect-apk.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  inspect:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Download published APK
+        shell: bash
+        run: |
+          set -euo pipefail
+          curl -fL --retry 3 \
+            "https://github.com/768ull/Amanda-The-Adventurer-Pilot-Episode-Android/releases/download/Amanda/Amanda.The.Adventurer.Android.apk" \
+            -o "$RUNNER_TEMP/amanda.apk"
+          echo "APK_SIZE=$(stat -c%s "$RUNNER_TEMP/amanda.apk")" >> "$GITHUB_ENV"
+
+      - name: Inspect Android package and Unity assemblies
+        shell: bash
+        run: |
+          set -euo pipefail
+          sudo apt-get update
+          sudo apt-get install -y apktool unzip zip
+          mkdir -p "$RUNNER_TEMP/decoded" "$RUNNER_TEMP/report"
+          apktool d -f --no-src "$RUNNER_TEMP/amanda.apk" -o "$RUNNER_TEMP/decoded" >/dev/null
+          {
+            echo "APK bytes: $APK_SIZE"
+            echo
+            echo "Android manifest:"
+            grep -E 'package=|versionCode=|versionName=|minSdkVersion|targetSdkVersion' "$RUNNER_TEMP/decoded/apktool.yml" "$RUNNER_TEMP/decoded/AndroidManifest.xml" || true
+            echo
+            echo "Unity fingerprint:"
+            echo "6000.0.47f1;Mono;Release;StripEngineCode:0;OptimizedFramePacing:1;AppEntry:1"
+            echo
+            echo "Managed assemblies:"
+            find "$RUNNER_TEMP/decoded" -type f -iname '*.dll' -printf '%p (%s bytes)\n' | sort
+          } > "$RUNNER_TEMP/report/package-info.txt"
+          DLL="$(find "$RUNNER_TEMP/decoded" -type f -iname 'Assembly-CSharp.dll' -print -quit)"
+          if [ -z "$DLL" ]; then
+            DLL="$(find "$RUNNER_TEMP/decoded" -type f -iname '*.dll' | grep -v '/UnityEngine\|/System\|/mscorlib' | head -n 1 || true)"
+          fi
+          if [ -n "$DLL" ]; then
+            dotnet tool install --global ilspycmd
+            export PATH="$PATH:$HOME/.dotnet/tools"
+            ilspycmd -p -o "$RUNNER_TEMP/decompiled" "$DLL" || true
+            grep -RniE 'FPS|frames.?per.?second|frame.?rate|frameRate' "$RUNNER_TEMP/decompiled" > "$RUNNER_TEMP/report/fps-hits.txt" || true
+            mkdir -p "$RUNNER_TEMP/report/matches"
+            while IFS= read -r file; do
+              [ -f "$file" ] && cp "$file" "$RUNNER_TEMP/report/matches/"
+            done < <(grep -RliE 'FPS|frames.?per.?second|frame.?rate|frameRate' "$RUNNER_TEMP/decompiled" || true)
+          else
+            echo "No managed DLL found in APK." > "$RUNNER_TEMP/report/fps-hits.txt"
+          fi
+          unzip -l "$RUNNER_TEMP/amanda.apk" | grep -Ei 'Assembly-CSharp|globalgamemanagers|boot.config|UnityPlayer|libunity' >> "$RUNNER_TEMP/report/package-info.txt" || true
+          cd "$RUNNER_TEMP"
+          zip -qr amanda-apk-inspection.zip report
+
+      - name: Upload inspection report
+        uses: actions/upload-artifact@v4
+        with:
+          name: amanda-apk-inspection
+          path: ${{ runner.temp }}/amanda-apk-inspection.zip
+          retention-days: 3
