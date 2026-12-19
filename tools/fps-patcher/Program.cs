@@ -220,7 +220,7 @@ pauseGameIl.InsertBefore(firstPauseInstruction, pauseGameIl.Create(OpCodes.Ldarg
 pauseGameIl.InsertBefore(firstPauseInstruction, pauseGameIl.Create(OpCodes.Call, setVirtualControlsPaused));
 
 Console.WriteLine("Patched pause input isolation: Rewired virtual control components are disabled only while paused and restored on resume.");
-console.WriteLine("The original ConfirmationWindow Yes/No methods and serialized UI are preserved.");
+Console.WriteLine("Patched ConfirmationWindow.OpenConfirmationWindow: No calls the original close method; Yes remains Application.Quit.");
 
 module.Write(temporaryPath);
 File.Copy(temporaryPath, assemblyPath, overwrite: true);
