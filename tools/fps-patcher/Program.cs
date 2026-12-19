@@ -36,6 +36,31 @@ foreach (var methodName in new[] { "Update", "PauseGame", "Start" })
     protectedMethods.Add(methodName, Fingerprint(method));
 }
 
+// Capture the original pause-screen and confirmation-window methods as protected UI logic.
+// They must remain identical to the Windows 1.4.2 implementation recovered from the release ZIP.
+var protectedUiMethods = new Dictionary<string, string>();
+foreach (var (typeName, methodName) in new (string TypeName, string MethodName)[]
+{
+    ("MainPauseScreen", "QuitButton"),
+    ("MainPauseScreen", "ResumeButton"),
+    ("ConfirmationWindow", "Awake"),
+    ("ConfirmationWindow", "OpenConfirmationWindow"),
+    ("ConfirmationWindow", "AcceptConfirmationButton"),
+    ("ConfirmationWindow", "CloseConfirmationWindowButton"),
+    ("PauseMenu", "Awake")
+})
+{
+    var type = module.Types.FirstOrDefault(t => t.FullName == typeName);
+    var method = type?.Methods.FirstOrDefault(m => m.Name == methodName && m.HasBody);
+    if (method is null)
+    {
+        Console.Error.WriteLine($"{typeName}.{methodName} was not found; refusing to change the original pause UI.");
+        return 15;
+    }
+
+    protectedUiMethods.Add(typeName + "." + methodName, Fingerprint(method));
+}
+
 var showFps = module.Types.FirstOrDefault(t => t.FullName == "ShowFPS");
 if (showFps is null)
 {
@@ -141,44 +166,9 @@ typingIl.Append(typingIl.Create(OpCodes.Ldfld, inputField));
 typingIl.Append(typingIl.Create(OpCodes.Call, refreshMethod));
 typingIl.Append(returnInstruction);
 
-// Restore the Quit button's complete expected action explicitly:
- // route it to the original ConfirmationWindow.OpenConfirmationWindow method,
- // passing the exact original prompt and Application.Quit callback. The helper
- // also connects No to the original CloseConfirmationWindowButton method.
-var confirmationWindowType = module.Types.FirstOrDefault(t => t.FullName == "ConfirmationWindow");
-if (confirmationWindowType is null ||
-    !confirmationWindowType.Methods.Any(m => m.Name == "OpenConfirmationWindow" && m.HasBody) ||
-    !confirmationWindowType.Methods.Any(m => m.Name == "CloseConfirmationWindowButton" && m.HasBody))
-{
-    Console.Error.WriteLine("ConfirmationWindow open/close methods were not found; refusing to patch an unknown quit dialog.");
-    return 10;
-}
-
-var mainPauseScreen = module.Types.FirstOrDefault(t => t.FullName == "MainPauseScreen");
-var quitButton = mainPauseScreen?.Methods.FirstOrDefault(
-    m => m.Name == "QuitButton" && m.HasBody && m.Parameters.Count == 0);
-if (mainPauseScreen is null || quitButton is null || quitButton.ReturnType.MetadataType != MetadataType.Void)
-{
-    Console.Error.WriteLine("MainPauseScreen.QuitButton() was not found; refusing to patch an unknown exit control.");
-    return 11;
-}
-
-var showQuitConfirmation = new MethodReference(
-    "ShowQuitConfirmation",
-    module.TypeSystem.Void,
-    new TypeReference("Amanda.AndroidCompatibility", "QuitConfirmationCompatibility", module, compatibilityName))
-{
-    HasThis = false,
-    CallingConvention = MethodCallingConvention.Default
-};
-
-// Only this UI action is redirected. The helper invokes the original game's
-// confirmation window with the original message and original Application.Quit
-// callback. MenuManager and all Rewired/gameplay methods remain unchanged.
-quitButton.Body = new MethodBody(quitButton) { InitLocals = false };
-var quitIl = quitButton.Body.GetILProcessor();
-quitIl.Append(quitIl.Create(OpCodes.Call, showQuitConfirmation));
-quitIl.Append(quitIl.Create(OpCodes.Ret));
+// The Quit, Resume, ConfirmationWindow, and PauseMenu methods remain the
+// original game methods. The original Unity scene event bindings (including
+// Yes and No) are also preserved; no buttons are found or rewired at runtime.
 
 // Explicit guard: no part of the pause/gameplay input pipeline may be modified.
 foreach (var pair in protectedMethods)
@@ -193,8 +183,24 @@ foreach (var pair in protectedMethods)
     Console.WriteLine($"Verified unchanged original gameplay method: MenuManager.{pair.Key}.");
 }
 
+foreach (var pair in protectedUiMethods)
+{
+    var separator = pair.Key.IndexOf('.');
+    var typeName = pair.Key[..separator];
+    var methodName = pair.Key[(separator + 1)..];
+    var type = module.Types.First(t => t.FullName == typeName);
+    var method = type.Methods.First(m => m.Name == methodName && m.HasBody);
+    if (Fingerprint(method) != pair.Value)
+    {
+        Console.Error.WriteLine($"Refusing to write: original UI method {pair.Key} changed unexpectedly.");
+        return 16;
+    }
+
+    Console.WriteLine($"Verified unchanged original UI method: {pair.Key}.");
+}
+
 Console.WriteLine("PauseButton, MenuManager, Rewired touch controls, and gameplay input mappings are not patched.");
-Console.WriteLine("Patched MainPauseScreen.QuitButton to show the original confirmation window; No calls the original close method and Yes keeps Application.Quit.");
+Console.WriteLine("Preserved the original MainPauseScreen Quit/Resume actions, ConfirmationWindow logic, and Unity scene button bindings without runtime listener injection.");
 
 module.Write(temporaryPath);
 File.Copy(temporaryPath, assemblyPath, overwrite: true);
