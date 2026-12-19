@@ -1,4 +1,4 @@
-name: Build Amanda APK with keyboard and quit-dialog fixes
+name: Build Amanda APK with safe FPS and quit-dialog fixes
 
 on:
   workflow_dispatch:
@@ -94,9 +94,9 @@ jobs:
           fi
           echo "Original APK SHA-256: $ORIGINAL_SHA256" > build/output/build-info.txt
           echo "Patched assembly SHA-256: $(sha256sum build/managed/Assembly-CSharp.dll | cut -d' ' -f1)" >> build/output/build-info.txt
-          echo "Patch: ShowFPS visual GameObject disabled; FPSBypass preserved." >> build/output/build-info.txt
+          echo "Patch: only ShowFPS and its TMP text components are disabled; GameObjects and FPSBypass are preserved." >> build/output/build-info.txt
           echo "Keyboard fix: hardware keyboard detection toggles TMP shouldHideSoftKeyboard; TypingInput no longer steals focus/repositions caret every frame." >> build/output/build-info.txt
-          echo "Pause fix: preserves original ConfirmationWindow Yes/No handlers; ignores the Pause gameplay action while paused; virtual Rewired joystick/buttons ignore pause-menu touches and joystick resets to neutral." >> build/output/build-info.txt
+          echo "Input preservation: original MenuManager.Update/PauseGame/Start and all Rewired virtual controls are untouched; only the No button in the quit dialog receives a compatibility listener." >> build/output/build-info.txt
           echo "Added managed helper: Amanda.KeyboardCompatibility.dll." >> build/output/build-info.txt
           echo "Build toolchain: Android SDK 37.2 (extension 25) / Build Tools 37.0.0 / JDK 27 / .NET 11" >> build/output/build-info.txt
           echo "APK targetSdkVersion: preserved from the original Unity package; not rewritten by this binary-patching pipeline." >> build/output/build-info.txt
@@ -223,12 +223,12 @@ jobs:
           cat > build/output/release-notes.md <<'EOF'
           ## Amanda The Adventurer (Pilot Episode) — FPS Removed + Keyboard and Pause/Touch Controls Fix
 
-          - Removed the in-game FPS counter and its visual label by disabling the ShowFPS overlay object.
+          - Removed the FPS counter by disabling only the ShowFPS and TMP text components; their GameObjects and any shared HUD/input components remain active.
           - Preserved the separate FPSBypass component and its 144 FPS frame pacing setting.
           - Fixed Android physical-keyboard input: detects hardware keyboards and configures TMP to hide the soft keyboard only while hardware input is present.\n          - Removed per-frame re-selection / reactivation of the typing field, preventing focus flicker and interrupted character entry.
           - Kept the original “Are you sure you want to quit?” confirmation window. The No control now calls the original CloseConfirmationWindowButton method; Yes continues to call Application.Quit().
-          - Restored the original Pause action handler so the on-screen Power/Pause button opens the pause menu normally.
-          - During pause, only Rewired virtual gameplay joystick/button input components are disabled; their visuals remain visible and the original Resume button restores them.
+          - Preserved the original MenuManager.Update, MenuManager.PauseGame, and MenuManager.Start methods without injecting pause-button hooks.
+          - Rewired TouchButton, TouchJoystick, TouchPad components and the original Pause action mapping are left untouched. Virtual movement and the Power/Pause control remain under the original game logic.
           - Kept the original game assets, scenes, audio, and gameplay package.
           - APK aligned and signed with V1, V2, V3, and V4 signature schemes.
           - Build tools: Android SDK Platform 37.2 (extension 25), Build Tools 37.0.0, JDK 27, and .NET 11.
