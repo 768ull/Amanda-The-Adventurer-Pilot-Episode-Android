@@ -237,23 +237,26 @@ jobs:
           **Engine note:** the repository contains a packaged Unity Mono build (Unity 6.0.0.47f1), not the full Unity Editor project. This release applies a targeted managed-assembly patch; it does not claim to upgrade the Unity engine.
           EOF
           if gh release view Amanda-FPS-Removed --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            # Keep exactly one installable APK in the Release. The .idsig is
+            # its separate Android V4 signature metadata, not a second APK.
+            gh release delete-asset Amanda-FPS-Removed.apk --repo "$GITHUB_REPOSITORY" --yes || true
+            gh release delete-asset Amanda.The.Adventurer.Android-FPS-Removed.apk --repo "$GITHUB_REPOSITORY" --yes || true
+            gh release delete-asset Amanda.The.Adventurer.Android-FPS-Removed.apk.idsig --repo "$GITHUB_REPOSITORY" --yes || true
             gh release upload Amanda-FPS-Removed \
-              build/output/Amanda.The.Adventurer.Android-FPS-Removed.apk \
-              build/output/Amanda.The.Adventurer.Android-FPS-Removed.apk.idsig \
               build/output/Amanda.The.Adventurer.Android-Keyboard-Quit-Fix.apk \
               build/output/Amanda.The.Adventurer.Android-Keyboard-Quit-Fix.apk.idsig \
               --repo "$GITHUB_REPOSITORY" --clobber
             gh release edit Amanda-FPS-Removed \
               --repo "$GITHUB_REPOSITORY" \
-              --title "Amanda The Adventurer Android — FPS Removed + Keyboard and Quit Dialog Fix" \
+              --title "Amanda The Adventurer Android — APK corrigido" \
               --notes-file build/output/release-notes.md \
               --latest
           else
             gh release create Amanda-FPS-Removed \
-              build/output/Amanda.The.Adventurer.Android-FPS-Removed.apk \
-              build/output/Amanda.The.Adventurer.Android-FPS-Removed.apk.idsig \
+              build/output/Amanda.The.Adventurer.Android-Keyboard-Quit-Fix.apk \
+              build/output/Amanda.The.Adventurer.Android-Keyboard-Quit-Fix.apk.idsig \
               --repo "$GITHUB_REPOSITORY" \
-              --title "Amanda The Adventurer Android — FPS Removed" \
+              --title "Amanda The Adventurer Android — APK corrigido" \
               --notes-file build/output/release-notes.md \
               --latest
           fi
