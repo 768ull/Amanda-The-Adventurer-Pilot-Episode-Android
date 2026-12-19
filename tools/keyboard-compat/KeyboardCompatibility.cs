@@ -168,15 +168,13 @@ public static class QuitConfirmationCompatibility
             if (component == null || component.gameObject == null)
                 continue;
 
-            // FindObjectsOfTypeAll also returns prefabs. Scene objects have a
-            // non-empty scene name; do not bind listeners to prefab assets.
-            if (string.IsNullOrEmpty(component.gameObject.scene.name))
-                continue;
-
+            // Prefer an active runtime object. If the dialog root is inactive,
+            // retain an object that actually contains the confirmation buttons.
             if (component.gameObject.activeInHierarchy)
                 return component;
 
-            if (fallback == null)
+            if (fallback == null &&
+                component.GetComponentsInChildren<UnityEngine.UI.Button>(true).Length >= 2)
                 fallback = component;
         }
 
