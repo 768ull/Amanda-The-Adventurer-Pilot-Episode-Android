@@ -239,6 +239,10 @@ public static class QuitConfirmationCompatibility
                 return;
             }
 
+            // The No control must be independently clickable; do not alter Yes.
+            noButton.enabled = true;
+            noButton.interactable = true;
+
             int id = noButton.GetInstanceID();
             if (!WiredButtons.Add(id))
                 return;
