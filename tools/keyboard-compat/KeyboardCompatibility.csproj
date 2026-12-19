@@ -4,6 +4,7 @@
     <AssemblyName>Amanda.KeyboardCompatibility</AssemblyName>
     <RootNamespace>Amanda.AndroidCompatibility</RootNamespace>
     <ImplicitUsings>enable</ImplicitUsings>
+    <LangVersion>latest</LangVersion>
     <Nullable>enable</Nullable>
     <DefineConstants>$(DefineConstants);UNITY_ANDROID</DefineConstants>
     <GenerateAssemblyInfo>true</GenerateAssemblyInfo>
