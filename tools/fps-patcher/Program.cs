@@ -1,13 +1,14 @@
 using Mono.Cecil;
 using Mono.Cecil.Cil;
 
-if (args.Length != 1 || !File.Exists(args[0]))
+if (args.Length != 2 || !File.Exists(args[0]) || !File.Exists(args[1]))
 {
-    Console.Error.WriteLine("Usage: FpsPatcher <Assembly-CSharp.dll>");
+    Console.Error.WriteLine("Usage: FpsPatcher <Assembly-CSharp.dll> <Amanda.KeyboardCompatibility.dll>");
     return 2;
 }
 
 var assemblyPath = Path.GetFullPath(args[0]);
+var compatibilityPath = Path.GetFullPath(args[1]);
 var temporaryPath = assemblyPath + ".patched";
 
 using var module = ModuleDefinition.ReadModule(
@@ -21,9 +22,9 @@ if (showFps is null)
     return 3;
 }
 
-var awake = showFps.Methods.FirstOrDefault(m => m.Name == "Awake" && m.HasBody);
-var update = showFps.Methods.FirstOrDefault(m => m.Name == "Update" && m.HasBody);
-if (awake is null || update is null)
+var showFpsAwake = showFps.Methods.FirstOrDefault(m => m.Name == "Awake" && m.HasBody);
+var showFpsUpdate = showFps.Methods.FirstOrDefault(m => m.Name == "Update" && m.HasBody);
+if (showFpsAwake is null || showFpsUpdate is null)
 {
     Console.Error.WriteLine("ShowFPS.Awake or ShowFPS.Update is missing; refusing to patch an unknown layout.");
     return 4;
@@ -56,29 +57,85 @@ if (textField is null)
 }
 
 // Hide the TextMeshPro value explicitly, then disable the ShowFPS GameObject.
-// Disabling the GameObject also hides its child label/UI elements when they share
-// the counter's visual container. The separate FPSBypass script is intentionally untouched.
-awake.Body = new MethodBody(awake) { InitLocals = false };
-var il = awake.Body.GetILProcessor();
-il.Append(il.Create(OpCodes.Ldarg_0));
-il.Append(il.Create(OpCodes.Ldfld, textField));
-il.Append(il.Create(OpCodes.Callvirt, getGameObject));
-il.Append(il.Create(OpCodes.Ldc_I4_0));
-il.Append(il.Create(OpCodes.Callvirt, setActive));
-il.Append(il.Create(OpCodes.Ldarg_0));
-il.Append(il.Create(OpCodes.Callvirt, getGameObject));
-il.Append(il.Create(OpCodes.Ldc_I4_0));
-il.Append(il.Create(OpCodes.Callvirt, setActive));
-il.Append(il.Create(OpCodes.Ret));
+// FPSBypass remains untouched, preserving the 144 FPS cap.
+showFpsAwake.Body = new MethodBody(showFpsAwake) { InitLocals = false };
+var fpsIl = showFpsAwake.Body.GetILProcessor();
+fpsIl.Append(fpsIl.Create(OpCodes.Ldarg_0));
+fpsIl.Append(fpsIl.Create(OpCodes.Ldfld, textField));
+fpsIl.Append(fpsIl.Create(OpCodes.Callvirt, getGameObject));
+fpsIl.Append(fpsIl.Create(OpCodes.Ldc_I4_0));
+fpsIl.Append(fpsIl.Create(OpCodes.Callvirt, setActive));
+fpsIl.Append(fpsIl.Create(OpCodes.Ldarg_0));
+fpsIl.Append(fpsIl.Create(OpCodes.Callvirt, getGameObject));
+fpsIl.Append(fpsIl.Create(OpCodes.Ldc_I4_0));
+fpsIl.Append(fpsIl.Create(OpCodes.Callvirt, setActive));
+fpsIl.Append(fpsIl.Create(OpCodes.Ret));
 
-// The object is disabled from Awake; make Update a no-op as a second guard.
-update.Body = new MethodBody(update) { InitLocals = false };
-update.Body.Instructions.Add(Instruction.Create(OpCodes.Ret));
+showFpsUpdate.Body = new MethodBody(showFpsUpdate) { InitLocals = false };
+showFpsUpdate.Body.Instructions.Add(Instruction.Create(OpCodes.Ret));
+
+// Unity 6's Android TMP input can lose focus with a physical keyboard attached.
+// TypingInput.Update previously selected and reactivated the field and rewrote the
+// caret on every rendered frame. Delegate it to the compatibility helper instead.
+var typingInput = module.Types.FirstOrDefault(t => t.FullName == "TypingInput");
+if (typingInput is null)
+{
+    Console.Error.WriteLine("TypingInput was not found; refusing to ship a build without the keyboard fix.");
+    return 6;
+}
+
+var typingUpdate = typingInput.Methods.FirstOrDefault(m => m.Name == "Update" && m.HasBody);
+var awaitingInputGetter = typingInput.Methods.FirstOrDefault(m => m.Name == "get_AwaitingInput" && m.HasBody);
+var inputField = typingInput.Fields.FirstOrDefault(f => f.Name == "inputField");
+if (typingUpdate is null || awaitingInputGetter is null || inputField is null)
+{
+    Console.Error.WriteLine("TypingInput.Update, get_AwaitingInput, or inputField is missing; refusing to patch an unknown layout.");
+    return 7;
+}
+
+var tmpModule = module.AssemblyReferences.FirstOrDefault(a => a.Name == "Unity.TextMeshPro")
+    ?? throw new InvalidOperationException("Unity.TextMeshPro reference was not found.");
+var compatibilityName = new AssemblyNameReference("Amanda.KeyboardCompatibility", new Version(1, 0, 0, 0));
+var existingCompatibility = module.AssemblyReferences.FirstOrDefault(a => a.Name == compatibilityName.Name);
+if (existingCompatibility is not null)
+{
+    compatibilityName = existingCompatibility;
+}
+else
+{
+    module.AssemblyReferences.Add(compatibilityName);
+}
+
+var compatibilityType = new TypeReference(
+    "Amanda.AndroidCompatibility",
+    "KeyboardCompatibility",
+    module,
+    compatibilityName);
+
+var tmpInputFieldType = new TypeReference("TMPro", "TMP_InputField", module, tmpModule);
+var refreshMethod = new MethodReference("Refresh", module.TypeSystem.Void, compatibilityType)
+{
+    HasThis = false,
+    CallingConvention = MethodCallingConvention.Default
+};
+refreshMethod.Parameters.Add(new ParameterDefinition(tmpInputFieldType));
+
+typingUpdate.Body = new MethodBody(typingUpdate) { InitLocals = false };
+var typingIl = typingUpdate.Body.GetILProcessor();
+var returnInstruction = typingIl.Create(OpCodes.Ret);
+typingIl.Append(typingIl.Create(OpCodes.Ldarg_0));
+typingIl.Append(typingIl.Create(OpCodes.Call, awaitingInputGetter));
+typingIl.Append(typingIl.Create(OpCodes.Brfalse, returnInstruction));
+typingIl.Append(typingIl.Create(OpCodes.Ldarg_0));
+typingIl.Append(typingIl.Create(OpCodes.Ldfld, inputField));
+typingIl.Append(typingIl.Create(OpCodes.Call, refreshMethod));
+typingIl.Append(returnInstruction);
 
 module.Write(temporaryPath);
 File.Copy(temporaryPath, assemblyPath, overwrite: true);
 File.Delete(temporaryPath);
 
-Console.WriteLine("Patched ShowFPS: counter text and its visual GameObject are disabled.");
-Console.WriteLine("FPSBypass and Application.targetFrameRate = 144 were preserved.");
+Console.WriteLine("Patched ShowFPS: the visual FPS overlay is disabled; FPSBypass is preserved.");
+Console.WriteLine("Patched TypingInput.Update: TMP focus is restored only when lost, not every frame.");
+Console.WriteLine("Added Amanda.KeyboardCompatibility reference for dynamic Android physical-keyboard detection.");
 return 0;
