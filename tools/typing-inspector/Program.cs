@@ -23,7 +23,7 @@ static IEnumerable<TypeDefinition> Flatten(TypeDefinition type)
 }
 
 var allTypes = module.Types.SelectMany(Flatten).ToList();
-var keyWords = new[] { "quit", "exit", "resume", "pause", "confirm", "cancel", "dialog", "popup" };
+var keyWords = new[] { "quit", "exit", "resume", "pause", "confirm", "cancel", "dialog", "popup", "playerinputcontroller", "inputcompat", "virtualcontrol", "touchbutton", "joystick" };
 var keyMethods = new[] { "quit", "exit", "resume", "pause", "confirm", "cancel", "close", "back", "yes", "no", "continue" };
 
 foreach (var type in allTypes)
