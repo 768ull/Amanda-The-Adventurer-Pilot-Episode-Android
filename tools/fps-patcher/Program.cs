@@ -157,6 +157,39 @@ menuIl.InsertBefore(firstMenuInstruction, menuIl.Create(OpCodes.Ldarg_0));
 menuIl.InsertBefore(firstMenuInstruction, menuIl.Create(OpCodes.Callvirt, gameIsPausedGetter));
 menuIl.InsertBefore(firstMenuInstruction, menuIl.Create(OpCodes.Brtrue, pauseReturn));
 
+// The original ConfirmationWindow displays the message and stores its Yes action,
+// but this APK's No visual does not have a working serialized click binding.
+// Add the game's own CloseConfirmationWindowButton method to the actual No control
+// every time the confirmation dialog opens. The Yes/Application.Quit path is untouched.
+var confirmationWindowType = module.Types.FirstOrDefault(t => t.FullName == "ConfirmationWindow");
+var openConfirmationWindow = confirmationWindowType?.Methods.FirstOrDefault(
+    m => m.Name == "OpenConfirmationWindow" && m.HasBody);
+if (confirmationWindowType is null || openConfirmationWindow is null)
+{
+    Console.Error.WriteLine("ConfirmationWindow.OpenConfirmationWindow was not found; refusing to patch a missing quit dialog.");
+    return 10;
+}
+
+var bindNoButton = new MethodReference(
+    "BindNoButton",
+    module.TypeSystem.Void,
+    new TypeReference("Amanda.AndroidCompatibility", "QuitConfirmationCompatibility", module, compatibilityName))
+{
+    HasThis = false,
+    CallingConvention = MethodCallingConvention.Default
+};
+bindNoButton.Parameters.Add(new ParameterDefinition(componentType));
+
+var openConfirmationIl = openConfirmationWindow.Body.GetILProcessor();
+var openConfirmationReturn = openConfirmationWindow.Body.Instructions.LastOrDefault(i => i.OpCode == OpCodes.Ret);
+if (openConfirmationReturn is null)
+{
+    Console.Error.WriteLine("ConfirmationWindow.OpenConfirmationWindow has no return; refusing to patch an unknown method.");
+    return 11;
+}
+openConfirmationIl.InsertBefore(openConfirmationReturn, openConfirmationIl.Create(OpCodes.Ldarg_0));
+openConfirmationIl.InsertBefore(openConfirmationReturn, openConfirmationIl.Create(OpCodes.Call, bindNoButton));
+
 // Keep the game's virtual controls visible but disable only their input components
 // for the duration of the pause menu. The helper restores each component's
 // previous enabled state when ResumeButton calls PauseGame(false).
