@@ -79,8 +79,9 @@ public static class KeyboardCompatibility
 
 
 /// <summary>
-/// Repairs the Android build's missing No/Cancel button event in the quit dialog.
-/// This closes only the confirmation panel; the pause menu and paused game stay open.
+/// Repairs only the explicit No button in the quit confirmation.
+/// It deliberately refuses ambiguous matches so gameplay and pause controls
+/// outside the Yes/No dialog can never receive the dialog-close listener.
 /// </summary>
 public static class QuitConfirmationCompatibility
 {
@@ -91,60 +92,78 @@ public static class QuitConfirmationCompatibility
         if (confirmationWindow == null)
             return;
 
-        var buttons = confirmationWindow.GetComponentsInChildren<UnityEngine.UI.Button>(true);
-        if (buttons == null || buttons.Length == 0)
-            return;
-
-        UnityEngine.UI.Button? yesButton = null;
-        foreach (var button in buttons)
+        // This runs after the game's original OpenConfirmationWindow method has
+        // populated its message and activated the actual ConfirmationWindow.
+        // Keep every failure isolated so the original prompt remains visible.
+        try
         {
-            if (IsNamedOrLabeled(button, "yes"))
-            {
-                yesButton = button;
-                break;
-            }
-        }
+            var buttons = confirmationWindow.GetComponentsInChildren<UnityEngine.UI.Button>(true);
+            if (buttons == null || buttons.Length == 0)
+                return;
 
-        bool explicitNoButtonFound = false;
-        foreach (var button in buttons)
-        {
-            if (!IsNamedOrLabeled(button, "no") &&
-                !IsNamedOrLabeled(button, "cancel") &&
-                !IsNamedOrLabeled(button, "decline"))
-                continue;
+            UnityEngine.UI.Button? yesButton = null;
+            UnityEngine.UI.Button? noButton = null;
+            int yesMatches = 0;
+            int noMatches = 0;
 
-            Bind(button, confirmationWindow);
-            explicitNoButtonFound = true;
-        }
-
-        // Some Unity scenes use generic names for both buttons. When the dialog
-        // contains exactly Yes and No, the button opposite the Yes label is No.
-        if (!explicitNoButtonFound && yesButton != null && buttons.Length == 2)
-        {
             foreach (var button in buttons)
             {
-                if (button != yesButton)
+                if (button == null)
+                    continue;
+
+                if (IsNamedOrLabeled(button, "yes"))
                 {
-                    Bind(button, confirmationWindow);
-                    break;
+                    yesButton = button;
+                    yesMatches++;
+                }
+
+                if (IsNamedOrLabeled(button, "no"))
+                {
+                    noButton = button;
+                    noMatches++;
                 }
             }
+
+            // Do not guess based on button order, total button count, Cancel
+            // names, or unrelated controls. Only wire one unambiguous Yes/No pair.
+            if (yesMatches != 1 || noMatches != 1 ||
+                yesButton == null || noButton == null || yesButton == noButton)
+            {
+                UnityEngine.Debug.LogWarning(
+                    "Quit confirmation: a unique Yes/No button pair was not found; no UI controls were modified.",
+                    confirmationWindow);
+                return;
+            }
+
+            Bind(noButton, confirmationWindow);
+        }
+        catch (System.Exception exception)
+        {
+            // A compatibility lookup must never break the game's original
+            // confirmation text, visibility, pause state, or touch controls.
+            UnityEngine.Debug.LogException(exception, confirmationWindow);
         }
     }
 
-    private static void Bind(UnityEngine.UI.Button button, UnityEngine.Component confirmationWindow)
+    private static void Bind(
+        UnityEngine.UI.Button button,
+        UnityEngine.Component confirmationWindow)
     {
         if (button == null || !WiredButtons.Add(button.GetInstanceID()))
             return;
 
         button.onClick.AddListener(() =>
         {
+            // Close only the confirmation panel. Do not resume the game,
+            // hide PauseMenu, or alter any virtual-control state.
             if (confirmationWindow != null)
                 confirmationWindow.gameObject.SetActive(false);
         });
     }
 
-    private static bool IsNamedOrLabeled(UnityEngine.UI.Button button, string expected)
+    private static bool IsNamedOrLabeled(
+        UnityEngine.UI.Button button,
+        string expected)
     {
         if (button == null)
             return false;
@@ -156,14 +175,16 @@ public static class QuitConfirmationCompatibility
         var tmpLabels = button.GetComponentsInChildren<TMPro.TMP_Text>(true);
         foreach (var label in tmpLabels)
         {
-            if (label != null && string.Equals(label.text?.Trim(), expected, System.StringComparison.OrdinalIgnoreCase))
+            if (label != null &&
+                string.Equals(label.text?.Trim(), expected, System.StringComparison.OrdinalIgnoreCase))
                 return true;
         }
 
         var legacyLabels = button.GetComponentsInChildren<UnityEngine.UI.Text>(true);
         foreach (var label in legacyLabels)
         {
-            if (label != null && string.Equals(label.text?.Trim(), expected, System.StringComparison.OrdinalIgnoreCase))
+            if (label != null &&
+                string.Equals(label.text?.Trim(), expected, System.StringComparison.OrdinalIgnoreCase))
                 return true;
         }
 
@@ -186,12 +207,6 @@ public static class QuitConfirmationCompatibility
 
         if (expected == "no")
             return normalized == "no" || normalized.StartsWith("nobutton") || normalized.EndsWith("no");
-
-        if (expected == "cancel")
-            return normalized.Contains("cancel");
-
-        if (expected == "decline")
-            return normalized.Contains("decline");
 
         return false;
     }
