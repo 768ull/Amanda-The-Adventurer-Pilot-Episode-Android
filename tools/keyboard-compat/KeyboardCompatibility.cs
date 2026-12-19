@@ -1,5 +1,6 @@
 using TMPro;
 using UnityEngine;
+using UnityEngine.Events;
 
 namespace Amanda.AndroidCompatibility;
 
@@ -79,9 +80,9 @@ public static class KeyboardCompatibility
 
 
 /// <summary>
-/// Disables only the Rewired on-screen joystick/button input behaviours while
-/// the pause menu is open. Their GameObjects remain active and visible, allowing
-/// the pause/quit UI to receive normal Unity UI clicks.
+/// Keeps the Rewired touch controls visible but stops them from feeding gameplay
+/// input while the pause menu is open. These are the actual Rewired.Core control
+/// types used by Amanda's serialized mobile scene.
 /// </summary>
 public static class PausedVirtualControlsCompatibility
 {
@@ -89,27 +90,20 @@ public static class PausedVirtualControlsCompatibility
     {
         public readonly UnityEngine.Behaviour Component;
         public readonly bool WasEnabled;
-        public readonly bool IsJoystick;
 
         public SavedControlState(UnityEngine.Behaviour component)
         {
             Component = component;
             WasEnabled = component.enabled;
-            IsJoystick = string.Equals(
-                component.GetType().FullName,
-                "Rewired.Demos.TouchJoystickExample",
-                System.StringComparison.Ordinal);
         }
     }
 
-    // Keep direct component references. Re-querying at Resume can miss controls
-    // whose parent became inactive while the pause menu was open (leaving Use
-    // disabled after gameplay resumes).
     private static readonly System.Collections.Generic.Dictionary<int, SavedControlState> PreviousEnabledStates = new();
-    private static readonly string[] VirtualControlTypeNames =
+    private static readonly string[] TouchControlTypeNames =
     {
-        "Rewired.Demos.TouchButtonExample",
-        "Rewired.Demos.TouchJoystickExample"
+        "Rewired.ComponentControls.TouchButton",
+        "Rewired.ComponentControls.TouchJoystick",
+        "Rewired.ComponentControls.TouchPad"
     };
 
     private static bool controlsPaused;
@@ -124,7 +118,7 @@ public static class PausedVirtualControlsCompatibility
             controlsPaused = true;
             PreviousEnabledStates.Clear();
 
-            foreach (var behaviour in FindVirtualControls())
+            foreach (var behaviour in FindTouchControls())
             {
                 if (behaviour == null || behaviour.gameObject == null)
                     continue;
@@ -139,24 +133,21 @@ public static class PausedVirtualControlsCompatibility
                 if (!state.WasEnabled)
                     continue;
 
-                // Reset only the joystick's axis. Do not invoke Restart on
-                // TouchButtonExample: that can clear the gameplay Use/Interact
-                // button state and its internal Rewired binding.
-                if (state.IsJoystick)
-                    InvokeRestart(behaviour);
-
+                // Release any held virtual input before disabling the control.
+                // This prevents a joystick/button from remaining stuck after pause.
+                ResetControlValue(behaviour);
                 behaviour.enabled = false;
             }
 
             UnityEngine.Debug.Log(
                 "Amanda pause compatibility: disabled " +
                 PreviousEnabledStates.Count +
-                " virtual input components; saved their exact prior states.");
+                " Rewired touch controls; exact enabled states saved.");
             return;
         }
 
-        // Restore the exact component instances captured on pause. Do not depend
-        // on Resources.FindObjectsOfTypeAll or activeInHierarchy during Resume.
+        // Restore the exact components captured on pause, then clear residual
+        // values once more so no held touch leaks into resumed gameplay.
         foreach (var state in PreviousEnabledStates.Values)
         {
             var behaviour = state.Component;
@@ -164,9 +155,8 @@ public static class PausedVirtualControlsCompatibility
                 continue;
 
             behaviour.enabled = state.WasEnabled;
-
-            if (state.WasEnabled && state.IsJoystick)
-                InvokeRestart(behaviour);
+            if (state.WasEnabled)
+                ResetControlValue(behaviour);
         }
 
         int restored = PreviousEnabledStates.Count;
@@ -176,19 +166,41 @@ public static class PausedVirtualControlsCompatibility
         UnityEngine.Debug.Log(
             "Amanda pause compatibility: restored " +
             restored +
-            " virtual input components to their original enabled states.");
+            " Rewired touch controls to their original enabled states.");
     }
 
-    private static void InvokeRestart(UnityEngine.Behaviour behaviour)
+    private static void ResetControlValue(UnityEngine.Behaviour behaviour)
     {
         try
         {
-            var restart = behaviour.GetType().GetMethod(
-                "Restart",
+            var flags =
                 System.Reflection.BindingFlags.Instance |
                 System.Reflection.BindingFlags.Public |
-                System.Reflection.BindingFlags.NonPublic);
-            restart?.Invoke(behaviour, null);
+                System.Reflection.BindingFlags.NonPublic;
+
+            var clearValue = behaviour.GetType().GetMethod(
+                "ClearValue",
+                flags,
+                binder: null,
+                types: System.Type.EmptyTypes,
+                modifiers: null);
+
+            if (clearValue != null)
+            {
+                clearValue.Invoke(behaviour, null);
+                return;
+            }
+
+            // Rewired TouchButton exposes SetRawValue(float), while its joystick
+            // and touch-pad controls expose ClearValue().
+            var setRawValue = behaviour.GetType().GetMethod(
+                "SetRawValue",
+                flags,
+                binder: null,
+                types: new[] { typeof(float) },
+                modifiers: null);
+
+            setRawValue?.Invoke(behaviour, new object[] { 0f });
         }
         catch (System.Exception exception)
         {
@@ -196,25 +208,15 @@ public static class PausedVirtualControlsCompatibility
         }
     }
 
-    private static System.Collections.Generic.IEnumerable<UnityEngine.Behaviour> FindVirtualControls()
+    private static System.Collections.Generic.IEnumerable<UnityEngine.Behaviour> FindTouchControls()
     {
-        foreach (string typeName in VirtualControlTypeNames)
+        foreach (string typeName in TouchControlTypeNames)
         {
-            System.Type? componentType = System.Type.GetType(typeName + ", Assembly-CSharp", false);
-
+            System.Type? componentType = FindLoadedType(typeName);
             if (componentType == null)
             {
-                foreach (var assembly in System.AppDomain.CurrentDomain.GetAssemblies())
-                {
-                    componentType = assembly.GetType(typeName, false);
-                    if (componentType != null)
-                        break;
-                }
-            }
-
-            if (componentType == null)
-            {
-                UnityEngine.Debug.LogWarning("Amanda pause compatibility: virtual control type not found: " + typeName);
+                UnityEngine.Debug.LogWarning(
+                    "Amanda pause compatibility: Rewired touch type not found: " + typeName);
                 continue;
             }
 
@@ -232,16 +234,213 @@ public static class PausedVirtualControlsCompatibility
             foreach (var item in objects)
             {
                 var behaviour = item as UnityEngine.Behaviour;
-                if (behaviour == null)
+                if (behaviour == null || behaviour.gameObject == null)
                     continue;
 
-                var gameObject = behaviour.gameObject;
-                if (gameObject == null || !gameObject.activeInHierarchy)
+                // Exclude prefab/assets returned by FindObjectsOfTypeAll.
+                if (!behaviour.gameObject.scene.IsValid())
                     continue;
 
                 yield return behaviour;
             }
         }
+    }
+
+    private static System.Type? FindLoadedType(string fullName)
+    {
+        var type = System.Type.GetType(fullName + ", Rewired_Core", false);
+        if (type != null)
+            return type;
+
+        foreach (var assembly in System.AppDomain.CurrentDomain.GetAssemblies())
+        {
+            type = assembly.GetType(fullName, false);
+            if (type != null)
+                return type;
+        }
+
+        return null;
+    }
+}
+
+/// <summary>
+/// Binds the real on-screen Rewired "Pause Button" to the game's own PauseGame
+/// method. The mobile scene uses Rewired.ComponentControls.TouchButton, not the
+/// Rewired demo TouchButtonExample type or a UnityEngine.UI.Button.
+/// </summary>
+public static class PauseButtonCompatibility
+{
+    private sealed class BoundPauseButton
+    {
+        public readonly UnityEngine.Component Component;
+        public readonly System.Reflection.EventInfo Event;
+        public readonly UnityAction Handler;
+
+        public BoundPauseButton(
+            UnityEngine.Component component,
+            System.Reflection.EventInfo eventInfo,
+            UnityAction handler)
+        {
+            Component = component;
+            Event = eventInfo;
+            Handler = handler;
+        }
+    }
+
+    private static readonly System.Collections.Generic.List<BoundPauseButton> Bindings = new();
+
+    public static void Bind(UnityEngine.Component menuManager)
+    {
+        if (menuManager == null)
+            return;
+
+        var touchButtonType = FindLoadedType("Rewired.ComponentControls.TouchButton");
+        if (touchButtonType == null)
+        {
+            UnityEngine.Debug.LogError("Amanda pause button: Rewired.ComponentControls.TouchButton was not loaded.");
+            return;
+        }
+
+        UnityEngine.Object[] objects;
+        try
+        {
+            objects = UnityEngine.Resources.FindObjectsOfTypeAll(touchButtonType);
+        }
+        catch (System.Exception exception)
+        {
+            UnityEngine.Debug.LogException(exception, menuManager);
+            return;
+        }
+
+        bool found = false;
+        foreach (var item in objects)
+        {
+            var component = item as UnityEngine.Component;
+            if (component == null || component.gameObject == null)
+                continue;
+
+            if (component.gameObject.name != "Pause Button" ||
+                !component.gameObject.scene.IsValid())
+                continue;
+
+            found = true;
+            PruneDestroyedBindings();
+
+            bool alreadyBound = false;
+            foreach (var binding in Bindings)
+            {
+                if (binding.Component == component)
+                {
+                    alreadyBound = true;
+                    break;
+                }
+            }
+
+            if (alreadyBound)
+                continue;
+
+            var eventInfo = touchButtonType.GetEvent(
+                "ButtonDownEvent",
+                System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.Public);
+
+            if (eventInfo == null || eventInfo.EventHandlerType != typeof(UnityAction))
+            {
+                UnityEngine.Debug.LogError(
+                    "Amanda pause button: ButtonDownEvent was not found or has an unexpected delegate type.",
+                    component);
+                continue;
+            }
+
+            UnityAction handler = () => OpenPauseMenu(menuManager);
+            try
+            {
+                eventInfo.AddEventHandler(component, handler);
+                Bindings.Add(new BoundPauseButton(component, eventInfo, handler));
+                UnityEngine.Debug.Log(
+                    "Amanda pause button: connected Pause Button.ButtonDownEvent directly to MenuManager.PauseGame(true).",
+                    component);
+            }
+            catch (System.Exception exception)
+            {
+                UnityEngine.Debug.LogException(exception, component);
+            }
+        }
+
+        if (!found)
+        {
+            UnityEngine.Debug.LogError(
+                "Amanda pause button: scene object 'Pause Button' was not found.");
+        }
+    }
+
+    private static void OpenPauseMenu(UnityEngine.Component menuManager)
+    {
+        if (menuManager == null)
+            return;
+
+        try
+        {
+            var flags =
+                System.Reflection.BindingFlags.Instance |
+                System.Reflection.BindingFlags.Public |
+                System.Reflection.BindingFlags.NonPublic;
+
+            var pausedProperty = menuManager.GetType().GetProperty("GameIsPaused", flags);
+            if (pausedProperty != null && pausedProperty.GetValue(menuManager) is bool paused && paused)
+                return;
+
+            var pauseMethod = menuManager.GetType().GetMethod(
+                "PauseGame",
+                flags,
+                binder: null,
+                types: new[] { typeof(bool) },
+                modifiers: null);
+
+            if (pauseMethod == null)
+            {
+                UnityEngine.Debug.LogError(
+                    "Amanda pause button: MenuManager.PauseGame(bool) was not found.",
+                    menuManager);
+                return;
+            }
+
+            // The on-screen control is an explicit pause command. Call the
+            // game's own method directly so it does not depend on Rewired's
+            // keyboard/action-map polling or the separate CanPause input gate.
+            pauseMethod.Invoke(menuManager, new object[] { true });
+        }
+        catch (System.Exception exception)
+        {
+            UnityEngine.Debug.LogException(exception, menuManager);
+        }
+    }
+
+    private static void PruneDestroyedBindings()
+    {
+        for (int i = Bindings.Count - 1; i >= 0; i--)
+        {
+            var binding = Bindings[i];
+            if (binding.Component != null)
+                continue;
+
+            Bindings.RemoveAt(i);
+        }
+    }
+
+    private static System.Type? FindLoadedType(string fullName)
+    {
+        var type = System.Type.GetType(fullName + ", Rewired_Core", false);
+        if (type != null)
+            return type;
+
+        foreach (var assembly in System.AppDomain.CurrentDomain.GetAssemblies())
+        {
+            type = assembly.GetType(fullName, false);
+            if (type != null)
+                return type;
+        }
+
+        return null;
     }
 }
 
