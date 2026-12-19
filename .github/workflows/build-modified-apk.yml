@@ -85,6 +85,14 @@ jobs:
           sdkmanager "build-tools;36.0.0"
           echo "$ANDROID_HOME/build-tools/36.0.0" >> "$GITHUB_PATH"
 
+      - name: Generate one-time signing password
+        shell: bash
+        run: |
+          set -euo pipefail
+          PASS="$(openssl rand -hex 32)"
+          echo "AMANDA_STORE_PASS=$PASS" >> "$GITHUB_ENV"
+          echo "AMANDA_KEY_PASS=$PASS" >> "$GITHUB_ENV"
+
       - name: Align and sign APK (V1/V2/V3/V4)
         shell: bash
         run: |
@@ -114,9 +122,6 @@ jobs:
           test -s build/output/Amanda.The.Adventurer.Android-FPS-Removed.apk
           test -s build/output/Amanda.The.Adventurer.Android-FPS-Removed.apk.idsig
 
-        env:
-          AMANDA_STORE_PASS: ${{ runner.temp }}-Amanda-Store-Only-2026
-          AMANDA_KEY_PASS: ${{ runner.temp }}-Amanda-Key-Only-2026
 
       - name: Upload modified APK and build report
         uses: actions/upload-artifact@v4
