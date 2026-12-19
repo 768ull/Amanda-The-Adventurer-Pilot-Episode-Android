@@ -131,32 +131,9 @@ typingIl.Append(typingIl.Create(OpCodes.Ldfld, inputField));
 typingIl.Append(typingIl.Create(OpCodes.Call, refreshMethod));
 typingIl.Append(returnInstruction);
 
-// The original player controller already ignores gameplay input while paused.
-// The separate Pause action, however, is still polled by MenuManager.Update.
-// Prevent that gameplay action from toggling the pause menu closed while paused;
-// the original ResumeButton remains the UI path that resumes the game.
-var menuManager = module.Types.FirstOrDefault(t => t.FullName == "MenuManager");
-var menuUpdate = menuManager?.Methods.FirstOrDefault(m => m.Name == "Update" && m.HasBody);
-var gameIsPausedGetter = menuManager?.Methods.FirstOrDefault(m => m.Name == "get_GameIsPaused" && m.HasBody);
-if (menuManager is null || menuUpdate is null || gameIsPausedGetter is null)
-{
-    Console.Error.WriteLine("MenuManager.Update or get_GameIsPaused was not found; refusing to patch an unknown pause flow.");
-    return 8;
-}
-
-var pauseReturn = menuUpdate.Body.Instructions.LastOrDefault(i => i.OpCode == OpCodes.Ret);
-if (pauseReturn is null || menuUpdate.Body.Instructions.Count == 0)
-{
-    Console.Error.WriteLine("MenuManager.Update has no safe return target; refusing to patch an unknown pause flow.");
-    return 9;
-}
-
-var firstMenuInstruction = menuUpdate.Body.Instructions[0];
-var menuIl = menuUpdate.Body.GetILProcessor();
-menuIl.InsertBefore(firstMenuInstruction, menuIl.Create(OpCodes.Ldarg_0));
-menuIl.InsertBefore(firstMenuInstruction, menuIl.Create(OpCodes.Callvirt, gameIsPausedGetter));
-menuIl.InsertBefore(firstMenuInstruction, menuIl.Create(OpCodes.Brtrue, pauseReturn));
-
+// Keep MenuManager.Update's original Pause action handling untouched.
+// The game itself toggles PauseGame(true/false), while the separate compatibility
+// helper disables only the virtual gameplay controls inside PauseGame.
 // The original ConfirmationWindow displays the message and stores its Yes action,
 // but this APK's No visual does not have a working serialized click binding.
 // Add the game's own CloseConfirmationWindowButton method to the actual No control
@@ -219,7 +196,7 @@ var firstPauseInstruction = pauseGame.Body.Instructions[0];
 pauseGameIl.InsertBefore(firstPauseInstruction, pauseGameIl.Create(OpCodes.Ldarg_1));
 pauseGameIl.InsertBefore(firstPauseInstruction, pauseGameIl.Create(OpCodes.Call, setVirtualControlsPaused));
 
-Console.WriteLine("Patched pause input isolation: Rewired virtual control components are disabled only while paused and restored on resume.");
+Console.WriteLine("Preserved MenuManager.Update original Pause action so the on-screen Power/Pause button opens the pause menu.");\nConsole.WriteLine("Patched PauseGame to disable virtual gameplay controls only while the pause menu is open and restore them on resume.");
 Console.WriteLine("Patched ConfirmationWindow.OpenConfirmationWindow: No calls the original close method; Yes remains Application.Quit.");
 
 module.Write(temporaryPath);
