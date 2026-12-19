@@ -32,6 +32,8 @@ scripts = {}
 gameobjects = {}
 components = defaultdict(list)
 component_go_by_id = {}
+objects_by_id = {obj.path_id: obj for obj in objects}
+gameobject_component_refs = {}
 transform_by_go = {}
 transforms = {}
 sprites = {}
@@ -47,6 +49,7 @@ for obj in objects:
         )
     elif kind == "GameObject":
         gameobjects[obj.path_id] = str(d.get("m_Name", ""))
+        gameobject_component_refs[obj.path_id] = d.get("m_Component", []) or []
     elif kind in ("Transform", "RectTransform"):
         go_id = ptr_id(d.get("m_GameObject"))
         if go_id:
@@ -192,6 +195,34 @@ for root_id in canvas_roots:
                     lines.append(
                         f"    IMAGE #{comp['path_id']} sprite_id={sprite_id} sprite={sprites.get(sprite_id, '')!r}"
                     )
+
+lines.append("")
+lines.append("RAW COMPONENT REFERENCES FOR ALL MENU CANVAS GAMEOBJECTS:")
+for root_id in canvas_roots:
+    for child_go in descendants(root_id):
+        refs = gameobject_component_refs.get(child_go, [])
+        lines.append(f"  {full_path(child_go)} refs={len(refs)}")
+        for wrapped in refs:
+            ref = wrapped.get("component", wrapped) if isinstance(wrapped, dict) else wrapped
+            component_id = ptr_id(ref)
+            comp_obj = objects_by_id.get(component_id)
+            if comp_obj is None:
+                lines.append(f"    component_id={component_id} missing")
+                continue
+            kind = comp_obj.type.name
+            extra = ""
+            if kind == "MonoBehaviour":
+                cd = data_of(comp_obj)
+                sid = ptr_id(cd.get("m_Script"))
+                ns, cls, asm = scripts.get(sid, ("", "<?>", ""))
+                extra = f" script={ns + '.' if ns else ''}{cls} assembly={asm}"
+            lines.append(f"    component_id={component_id} type={kind}{extra}")
+
+lines.append("")
+lines.append("ALL MONOBEHAVIOUR ATTACHMENTS:")
+for go_id, comps in sorted(components.items(), key=lambda item: full_path(item[0])):
+    for comp in comps:
+        lines.append(f"  {full_path(go_id)} | {comp['class']} | component #{comp['path_id']}")
 
 lines.append("")
 lines.append("ALL BUTTON / EVENT COMPONENT CLASS COUNTS:")
