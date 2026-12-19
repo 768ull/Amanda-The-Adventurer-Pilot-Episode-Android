@@ -134,6 +134,19 @@ for name, gos in sorted(go_by_name.items()):
                 lines.append(f"    [{i}] {comp_reader.type.name} file={asset_name(comp_reader)} path_id={comp_reader.path_id}")
                 if comp_reader.type.name == "MonoBehaviour":
                     try:
+                        raw_bytes = comp_reader.get_raw_data()
+                        lines.append(f"         RAW_BYTES={len(raw_bytes)} HEX32={raw_bytes[:40].hex()}")
+                        if len(raw_bytes) >= 28:
+                            import struct
+                            script_file_id = struct.unpack("<i", raw_bytes[16:20])[0]
+                            script_path_id = struct.unpack("<q", raw_bytes[20:28])[0]
+                            lines.append(f"         RAW SCRIPT POINTER file_id={script_file_id} path_id={script_path_id}")
+                        af = getattr(comp_reader, "assets_file", None)
+                        externals = getattr(af, "externals", []) if af is not None else []
+                        lines.append(f"         ASSET EXTERNALS={[(getattr(x,'path','?'), getattr(x,'name','?')) for x in externals]}")
+                    except Exception as exc:
+                        lines.append(f"         RAW DATA ERROR={type(exc).__name__}: {exc}")
+                    try:
                         td = comp_reader.read_typetree()
                         lines.append(f"         TYPE TREE KEYS={list(td.keys()) if isinstance(td, dict) else type(td).__name__}")
                         if isinstance(td, dict):
