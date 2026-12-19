@@ -239,9 +239,11 @@ jobs:
           if gh release view Amanda-FPS-Removed --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
             # Keep exactly one installable APK in the Release. The .idsig is
             # its separate Android V4 signature metadata, not a second APK.
-            gh release delete-asset Amanda-FPS-Removed.apk --repo "$GITHUB_REPOSITORY" --yes || true
-            gh release delete-asset Amanda.The.Adventurer.Android-FPS-Removed.apk --repo "$GITHUB_REPOSITORY" --yes || true
-            gh release delete-asset Amanda.The.Adventurer.Android-FPS-Removed.apk.idsig --repo "$GITHUB_REPOSITORY" --yes || true
+            for asset in Amanda-FPS-Removed.apk Amanda.The.Adventurer.Android-FPS-Removed.apk Amanda.The.Adventurer.Android-FPS-Removed.apk.idsig; do
+              if gh release view Amanda-FPS-Removed --repo "$GITHUB_REPOSITORY" --json assets --jq '.assets[].name' | grep -Fxq "$asset"; then
+                gh release delete-asset Amanda-FPS-Removed "$asset" --repo "$GITHUB_REPOSITORY" --yes
+              fi
+            done
             gh release upload Amanda-FPS-Removed \
               build/output/Amanda.The.Adventurer.Android-Keyboard-Quit-Fix.apk \
               build/output/Amanda.The.Adventurer.Android-Keyboard-Quit-Fix.apk.idsig \
