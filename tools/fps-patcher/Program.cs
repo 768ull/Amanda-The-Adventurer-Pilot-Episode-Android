@@ -202,7 +202,38 @@ var firstPauseInstruction = pauseGame.Body.Instructions[0];
 pauseGameIl.InsertBefore(firstPauseInstruction, pauseGameIl.Create(OpCodes.Ldarg_1));
 pauseGameIl.InsertBefore(firstPauseInstruction, pauseGameIl.Create(OpCodes.Call, setVirtualControlsPaused));
 
-Console.WriteLine("Preserved MenuManager.Update original Pause action so the on-screen Power/Pause button opens the pause menu.");
+// The actual mobile Pause Button is a Rewired.ComponentControls.TouchButton.
+// Bind its ButtonDownEvent directly to the original MenuManager.PauseGame(true)
+// so the visible control does not depend on the Rewired "Pause" action map.
+var startMethod = menuManager.Methods.FirstOrDefault(m => m.Name == "Start" && m.HasBody);
+if (startMethod is null || startMethod.Body.Instructions.Count == 0)
+{
+    Console.Error.WriteLine("MenuManager.Start was not found; refusing to ship without the mobile Pause Button binding.");
+    return 13;
+}
+
+var pauseButtonCompatibilityType = new TypeReference(
+    "Amanda.AndroidCompatibility",
+    "PauseButtonCompatibility",
+    module,
+    compatibilityName);
+var bindPauseButton = new MethodReference(
+    "Bind",
+    module.TypeSystem.Void,
+    pauseButtonCompatibilityType)
+{
+    HasThis = false,
+    CallingConvention = MethodCallingConvention.Default
+};
+bindPauseButton.Parameters.Add(new ParameterDefinition(componentType));
+
+var startIl = startMethod.Body.GetILProcessor();
+var firstStartInstruction = startMethod.Body.Instructions[0];
+startIl.InsertBefore(firstStartInstruction, startIl.Create(OpCodes.Ldarg_0));
+startIl.InsertBefore(firstStartInstruction, startIl.Create(OpCodes.Call, bindPauseButton));
+
+Console.WriteLine("Bound the actual Rewired Pause Button.ButtonDownEvent directly to MenuManager.PauseGame(true).");
+Console.WriteLine("Preserved MenuManager.Update's original keyboard Pause action.");
 Console.WriteLine("Patched PauseGame to disable virtual gameplay controls only while the pause menu is open and restore them on resume.");
 Console.WriteLine("Patched ConfirmationWindow.OpenConfirmationWindow: No calls the original close method; Yes remains Application.Quit.");
 
@@ -213,5 +244,5 @@ File.Delete(temporaryPath);
 Console.WriteLine("Patched ShowFPS: the visual FPS overlay is disabled; FPSBypass is preserved.");
 Console.WriteLine("Patched TypingInput.Update: TMP focus is restored only when lost, not every frame.");
 Console.WriteLine("Added Android physical-keyboard detection and focus-stability compatibility.");
-Console.WriteLine("Patched MenuManager.Update to ignore the Pause action while the pause menu is open; ResumeButton remains functional.");
+Console.WriteLine("Patched MenuManager.PauseGame to pause touch controls and restore them on Resume.");
 return 0;
