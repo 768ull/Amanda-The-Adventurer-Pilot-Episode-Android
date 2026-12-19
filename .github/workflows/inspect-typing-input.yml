@@ -31,6 +31,15 @@ jobs:
           test -s build/Assembly-CSharp.dll
       - name: Inspect quit confirmation and pause-menu code
         run: dotnet run --project tools/typing-inspector/TypingInspector.csproj --configuration Release -- build/Assembly-CSharp.dll build/quit-flow-report.txt
+      - name: Print exact confirmation-window IL for review
+        shell: bash
+        run: |
+          set -euo pipefail
+          awk '
+            /^===== TYPE ConfirmationWindow / { printing=1 }
+            /^===== TYPE / && $0 !~ /^===== TYPE ConfirmationWindow / { printing=0 }
+            printing { print }
+          ' build/quit-flow-report.txt | head -n 1200
       - uses: actions/upload-artifact@v7
         with:
           name: Amanda-quit-flow-inspection
