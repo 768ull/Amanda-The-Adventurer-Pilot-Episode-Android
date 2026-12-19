@@ -202,7 +202,8 @@ var firstPauseInstruction = pauseGame.Body.Instructions[0];
 pauseGameIl.InsertBefore(firstPauseInstruction, pauseGameIl.Create(OpCodes.Ldarg_1));
 pauseGameIl.InsertBefore(firstPauseInstruction, pauseGameIl.Create(OpCodes.Call, setVirtualControlsPaused));
 
-Console.WriteLine("Preserved MenuManager.Update original Pause action so the on-screen Power/Pause button opens the pause menu.");\nConsole.WriteLine("Patched PauseGame to disable virtual gameplay controls only while the pause menu is open and restore them on resume.");
+Console.WriteLine("Preserved MenuManager.Update original Pause action so the on-screen Power/Pause button opens the pause menu.");
+Console.WriteLine("Patched PauseGame to disable virtual gameplay controls only while the pause menu is open and restore them on resume.");
 Console.WriteLine("Patched ConfirmationWindow.OpenConfirmationWindow: No calls the original close method; Yes remains Application.Quit.");
 
 module.Write(temporaryPath);
