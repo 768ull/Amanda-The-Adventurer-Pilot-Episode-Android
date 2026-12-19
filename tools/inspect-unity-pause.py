@@ -1,16 +1,13 @@
 import os
 import sys
-from collections import defaultdict
+from collections import defaultdict, Counter
 
-try:
-    import UnityPy
-except Exception as exc:
-    print("UnityPy import failed:", repr(exc))
-    raise
+import UnityPy
 
 root = sys.argv[1]
 report_dir = os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(os.path.dirname(root))),), "report")
 os.makedirs(report_dir, exist_ok=True)
+
 env = UnityPy.load(root)
 objects = list(env.objects)
 print("Unity objects:", len(objects))
@@ -34,8 +31,10 @@ def ptr_id(value):
 scripts = {}
 gameobjects = {}
 components = defaultdict(list)
+component_go_by_id = {}
 transform_by_go = {}
 transforms = {}
+sprites = {}
 
 for obj in objects:
     kind = obj.type.name
@@ -57,6 +56,8 @@ for obj in objects:
             "parent": ptr_id(d.get("m_Father")),
             "children": [ptr_id(x) for x in (d.get("m_Children") or [])],
         }
+    elif kind == "Sprite":
+        sprites[obj.path_id] = str(d.get("m_Name", ""))
 
 for obj in objects:
     if obj.type.name != "MonoBehaviour":
@@ -66,12 +67,14 @@ for obj in objects:
     script_id = ptr_id(d.get("m_Script"))
     ns, cls, asm = scripts.get(script_id, ("", "<?>", ""))
     if go_id:
-        components[go_id].append({
+        entry = {
             "class": (ns + "." if ns else "") + cls,
             "assembly": asm,
             "path_id": obj.path_id,
             "data": d,
-        })
+        }
+        components[go_id].append(entry)
+        component_go_by_id[obj.path_id] = go_id
 
 def full_path(go_id):
     t_id = transform_by_go.get(go_id, 0)
@@ -104,36 +107,107 @@ def descendants(go_id):
             yield t["go"]
         stack.extend(reversed(t["children"]))
 
-touch_buttons = []
-demos = []
+def active_state(go_id):
+    for obj in objects:
+        if obj.type.name != "GameObject" or obj.path_id != go_id:
+            continue
+        d = data_of(obj)
+        return d.get("m_IsActive", "?")
+    return "?"
+
+def event_calls(value):
+    if isinstance(value, dict):
+        if "m_PersistentCalls" in value:
+            pc = value.get("m_PersistentCalls") or {}
+            calls = pc.get("m_Calls") or []
+            for call in calls:
+                if isinstance(call, dict):
+                    yield call
+        for child in value.values():
+            yield from event_calls(child)
+    elif isinstance(value, list):
+        for child in value:
+            yield from event_calls(child)
+
+all_classes = Counter()
+for comps in components.values():
+    for comp in comps:
+        all_classes[comp["class"]] += 1
+
+mobile_controllers = []
 for go_id, comps in components.items():
-    classes = [c["class"] for c in comps]
-    if "Rewired.Demos.CustomControllerDemo" in classes:
-        demo = next(c for c in comps if c["class"] == "Rewired.Demos.CustomControllerDemo")
-        demos.append((go_id, demo))
-    if "Rewired.Demos.TouchButtonExample" in classes:
-        touch_buttons.append(go_id)
+    for comp in comps:
+        if comp["class"].endswith(".MobileController") or comp["class"] == "MobileController":
+            mobile_controllers.append((go_id, comp))
 
-with open(os.path.join(report_dir, "unity-pause-hierarchy.txt"), "w", encoding="utf-8") as f:
-    f.write(f"Unity objects: {len(objects)}\\n")
-    f.write(f"GameObjects: {len(gameobjects)}; TouchButtonExample: {len(touch_buttons)}; CustomControllerDemo: {len(demos)}\\n\\n")
-    for go_id, demo in demos:
-        d = demo["data"]
-        f.write(f"CONTROLLER DEMO: {full_path(go_id)} (GameObject ID {go_id})\\n")
-        for key in ("playerId", "controllerTag", "useUpdateCallbacks"):
-            f.write(f"  {key}: {d.get(key, '<not serialized>')}\\n")
-        ordered = [g for g in descendants(go_id) if any(c["class"] == "Rewired.Demos.TouchButtonExample" for c in components.get(g, []))]
-        f.write(f"  Touch button order ({len(ordered)}):\\n")
-        for i, button_id in enumerate(ordered):
-            f.write(f"    [{i}] {full_path(button_id)} (GameObject ID {button_id})\\n")
-        f.write("\\n")
-    f.write("ALL TOUCH BUTTONS:\\n")
-    for go_id in sorted(touch_buttons, key=full_path):
-        f.write(f"  {full_path(go_id)} (GameObject ID {go_id})\\n")
-    f.write("\\nGAMEOBJECTS WITH PAUSE/POWER IN THEIR NAMES:\\n")
-    for go_id, name in sorted(gameobjects.items(), key=lambda kv: kv[1].lower()):
-        if any(token in name.lower() for token in ("pause", "power", "menu", "home")):
-            cls_names = ", ".join(c["class"] for c in components.get(go_id, []))
-            f.write(f"  {full_path(go_id)} | components: {cls_names}\\n")
+canvas_roots = [
+    go_id for go_id, name in gameobjects.items()
+    if name == "MenuCanvas" and "MenuManager" in full_path(go_id)
+]
 
-print(open(os.path.join(report_dir, "unity-pause-hierarchy.txt"), encoding="utf-8").read())
+lines = []
+lines.append(f"Unity objects: {len(objects)}")
+lines.append(f"GameObjects: {len(gameobjects)}; MonoBehaviour GameObjects: {len(components)}")
+lines.append("")
+lines.append("MOBILE CONTROLLER REFERENCES:")
+for go_id, comp in mobile_controllers:
+    simple = ptr_id(comp["data"].get("simpleControls"))
+    lines.append(f"  {full_path(go_id)} component #{comp['path_id']}")
+    lines.append(f"    simpleControls id={simple} path={full_path(simple) if simple else '<none>'}")
+    if simple:
+        for child_go in descendants(simple):
+            names = [c["class"] for c in components.get(child_go, [])]
+            lines.append(f"      {full_path(child_go)} active={active_state(child_go)} components={', '.join(names)}")
+
+for root_id in canvas_roots:
+    lines.append("")
+    lines.append(f"MENU CANVAS HIERARCHY: {full_path(root_id)}")
+    for child_go in descendants(root_id):
+        names = [c["class"] for c in components.get(child_go, [])]
+        lines.append(f"  {full_path(child_go)} active={active_state(child_go)} components={', '.join(names)}")
+        for comp in components.get(child_go, []):
+            cls = comp["class"]
+            data = comp["data"]
+            if "Button" in cls or "EventTrigger" in cls or cls.endswith(".Image") or cls.endswith(".Graphic"):
+                if cls.endswith(".Button") or "EventTrigger" in cls:
+                    lines.append(f"    COMPONENT {cls} #{comp['path_id']}")
+                    for key in ("m_Interactable", "m_Transition", "m_Navigation"):
+                        if key in data:
+                            lines.append(f"      {key}={data[key]}")
+                    for call in event_calls(data):
+                        target_id = ptr_id(call.get("m_Target"))
+                        target_go = component_go_by_id.get(target_id, 0)
+                        lines.append(
+                            "      OnClick target_component="
+                            + str(target_id)
+                            + " target_path="
+                            + (full_path(target_go) if target_go else "<missing>")
+                            + " method="
+                            + str(call.get("m_MethodName", ""))
+                            + " mode="
+                            + str(call.get("m_Mode", ""))
+                        )
+                elif cls.endswith(".Image"):
+                    sprite_id = ptr_id(data.get("m_Sprite"))
+                    lines.append(
+                        f"    IMAGE #{comp['path_id']} sprite_id={sprite_id} sprite={sprites.get(sprite_id, '')!r}"
+                    )
+
+lines.append("")
+lines.append("ALL BUTTON / EVENT COMPONENT CLASS COUNTS:")
+for cls, count in sorted(all_classes.items()):
+    if "Button" in cls or "EventTrigger" in cls or "InputModule" in cls or "Raycaster" in cls or "MobileController" in cls:
+        lines.append(f"  {cls}: {count}")
+
+lines.append("")
+lines.append("GAMEOBJECTS NAMED WITH PAUSE/POWER/MENU/PLAY:")
+for go_id, name in sorted(gameobjects.items(), key=lambda kv: kv[1].lower()):
+    if any(token in name.lower() for token in ("pause", "power", "menu", "home", "play")):
+        cls_names = ", ".join(c["class"] for c in components.get(go_id, []))
+        lines.append(f"  {full_path(go_id)} | components: {cls_names}")
+
+report = "\n".join(lines) + "\n"
+out_path = os.path.join(report_dir, "unity-pause-hierarchy.txt")
+with open(out_path, "w", encoding="utf-8") as f:
+    f.write(report)
+print(report)
