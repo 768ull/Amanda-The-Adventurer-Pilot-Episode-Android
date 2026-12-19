@@ -115,7 +115,7 @@ public static class PausedVirtualControlsCompatibility
 
                 // Clear any held button/joystick state before disabling the input
                 // component. SendMessage is restricted to these two known controls.
-                behaviour.SendMessage("Restart", SendMessageOptions.DontRequireReceiver);
+                behaviour.gameObject.SendMessage("Restart", SendMessageOptions.DontRequireReceiver);
                 behaviour.enabled = false;
             }
             else if (PreviousEnabledStates.TryGetValue(instanceId, out bool wasEnabled))
@@ -125,7 +125,7 @@ public static class PausedVirtualControlsCompatibility
 
                 // Ensure the joystick is centred and no virtual button remains held.
                 if (wasEnabled)
-                    behaviour.SendMessage("Restart", SendMessageOptions.DontRequireReceiver);
+                    behaviour.gameObject.SendMessage("Restart", SendMessageOptions.DontRequireReceiver);
             }
         }
 
@@ -168,12 +168,15 @@ public static class PausedVirtualControlsCompatibility
 
             foreach (var item in objects)
             {
-                if (item is UnityEngine.Behaviour behaviour &&
-                    behaviour.gameObject != null &&
-                    behaviour.gameObject.scene.IsValid())
-                {
-                    yield return behaviour;
-                }
+                var behaviour = item as UnityEngine.Behaviour;
+                if (behaviour == null)
+                    continue;
+
+                var gameObject = behaviour.gameObject;
+                if (gameObject == null || string.IsNullOrEmpty(gameObject.scene.name))
+                    continue;
+
+                yield return behaviour;
             }
         }
     }
@@ -226,7 +229,7 @@ public static class QuitConfirmationCompatibility
             noButton.onClick.AddListener(() =>
             {
                 if (confirmationWindow != null)
-                    confirmationWindow.SendMessage(
+                    confirmationWindow.gameObject.SendMessage(
                         "CloseConfirmationWindowButton",
                         UnityEngine.SendMessageOptions.DontRequireReceiver);
             });
