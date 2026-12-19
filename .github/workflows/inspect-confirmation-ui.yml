@@ -28,7 +28,7 @@ jobs:
               candidates=[n for n in z.namelist() if n.startswith("assets/bin/Data/") and (
                 n.endswith(".assets") or "/level" in n or n.endswith(".bundle") or n.endswith(".assetbundle")
               )]
-              print("ASSET_FILES",len(candidates),file=out)
+              print("DATA_ENTRIES", [n for n in z.namelist() if n.startswith("assets/bin/Data/")][:500], file=out)\n              print("ASSET_FILES",len(candidates),file=out)
               for name in candidates:
                   try:
                       data=z.read(name)
