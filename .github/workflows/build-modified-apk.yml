@@ -1,4 +1,4 @@
-name: Build Amanda APK with FPS and keyboard fixes
+name: Build Amanda APK with keyboard and quit-dialog fixes
 
 on:
   workflow_dispatch:
@@ -96,6 +96,7 @@ jobs:
           echo "Patched assembly SHA-256: $(sha256sum build/managed/Assembly-CSharp.dll | cut -d' ' -f1)" >> build/output/build-info.txt
           echo "Patch: ShowFPS visual GameObject disabled; FPSBypass preserved." >> build/output/build-info.txt
           echo "Keyboard fix: hardware keyboard detection toggles TMP shouldHideSoftKeyboard; TypingInput no longer steals focus/repositions caret every frame." >> build/output/build-info.txt
+          echo "Quit dialog fix: dynamically binds the No/Cancel button to close only ConfirmationWindow; the game remains paused." >> build/output/build-info.txt
           echo "Added managed helper: Amanda.KeyboardCompatibility.dll." >> build/output/build-info.txt
           echo "Build toolchain: Android SDK 37.2 (extension 25) / Build Tools 37.0.0 / JDK 27 / .NET 11" >> build/output/build-info.txt
           echo "APK targetSdkVersion: preserved from the original Unity package; not rewritten by this binary-patching pipeline." >> build/output/build-info.txt
@@ -195,11 +196,13 @@ jobs:
         run: |
           set -euo pipefail
           cat > build/output/release-notes.md <<'EOF'
-          ## Amanda The Adventurer (Pilot Episode) — FPS Removed + Physical Keyboard Fix
+          ## Amanda The Adventurer (Pilot Episode) — FPS Removed + Keyboard and Quit Dialog Fix
 
           - Removed the in-game FPS counter and its visual label by disabling the ShowFPS overlay object.
           - Preserved the separate FPSBypass component and its 144 FPS frame pacing setting.
-          - Fixed Android physical-keyboard input: detects hardware keyboards and configures TMP to hide the soft keyboard only while hardware input is present.\n          - Removed per-frame re-selection / reactivation of the typing field, preventing focus flicker and interrupted character entry.\n          - Kept the original game assets, scenes, audio, and gameplay package.
+          - Fixed Android physical-keyboard input: detects hardware keyboards and configures TMP to hide the soft keyboard only while hardware input is present.\n          - Removed per-frame re-selection / reactivation of the typing field, preventing focus flicker and interrupted character entry.
+          - Fixed the quit confirmation No button so it closes the confirmation only, keeping the pause menu and gameplay session alive.
+          - Kept the original game assets, scenes, audio, and gameplay package.
           - APK aligned and signed with V1, V2, V3, and V4 signature schemes.
           - Build tools: Android SDK Platform 37.2 (extension 25), Build Tools 37.0.0, JDK 27, and .NET 11.
           - The existing APK targetSdkVersion is preserved; this binary-patch pipeline does not rewrite the Unity manifest.
@@ -215,7 +218,7 @@ jobs:
               --repo "$GITHUB_REPOSITORY" --clobber
             gh release edit Amanda-FPS-Removed \
               --repo "$GITHUB_REPOSITORY" \
-              --title "Amanda The Adventurer Android — FPS Removed + Keyboard Fix" \
+              --title "Amanda The Adventurer Android — FPS Removed + Keyboard and Quit Dialog Fix" \
               --notes-file build/output/release-notes.md \
               --latest
           else
