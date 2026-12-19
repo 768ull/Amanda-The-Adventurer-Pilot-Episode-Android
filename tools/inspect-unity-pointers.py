@@ -107,6 +107,51 @@ else:
             lines.append(f"      RESOLVE RESULT BY {method}: {repr(resolved)[:500]}")
 
 lines.append("")
+lines.append("HIERARCHY AND FULL TYPE TREE FOR MOBILE/PAUSE TOUCH GAMEOBJECTS:")
+go_by_name = {}
+for obj in objects:
+    if obj.type.name != "GameObject":
+        continue
+    try:
+        gd = obj.read_typetree()
+        nm = str(gd.get("m_Name", ""))
+        if nm in ("Pause Button", "MobileController", "Interact Button", "Run Button", "LookBehind Button", "Item Button", "Crouch Button"):
+            go_by_name.setdefault(nm, []).append(obj)
+    except Exception:
+        pass
+
+for name, gos in sorted(go_by_name.items()):
+    for go_obj in gos:
+        lines.append(f"  OBJECT {name!r} file={asset_name(go_obj)} path_id={go_obj.path_id}")
+        try:
+            raw_go = go_obj.read()
+            for i, pair in enumerate(value(raw_go, "m_Component", []) or []):
+                ptr = value(pair, "component", pair)
+                comp_reader, method = try_deref(ptr)
+                if not (hasattr(comp_reader, "type") and hasattr(comp_reader, "path_id")):
+                    lines.append(f"    [{i}] unresolved: {repr(comp_reader)[:300]}")
+                    continue
+                lines.append(f"    [{i}] {comp_reader.type.name} file={asset_name(comp_reader)} path_id={comp_reader.path_id}")
+                if comp_reader.type.name == "MonoBehaviour":
+                    try:
+                        td = comp_reader.read_typetree()
+                        lines.append(f"         TYPE TREE KEYS={list(td.keys()) if isinstance(td, dict) else type(td).__name__}")
+                        if isinstance(td, dict):
+                            sp = td.get("m_Script")
+                            lines.append(f"         m_Script={pptr_info(sp) if sp is not None else None}")
+                            for key in ("m_Name", "m_Enabled", "m_OnClick", "m_Interactable", "m_TargetGraphic", "m_UseGUILayout"):
+                                if key in td:
+                                    lines.append(f"         {key}={repr(td[key])[:2000]}")
+                            if isinstance(sp, dict):
+                                sf = int(sp.get("m_FileID", sp.get("file_id", 0)) or 0)
+                                sid = int(sp.get("m_PathID", sp.get("path_id", 0)) or 0)
+                                lines.append(f"         SCRIPT FILE POINTER file_id={sf} path_id={sid}")
+                    except Exception as exc:
+                        lines.append(f"         TYPE TREE ERROR={type(exc).__name__}: {exc}")
+        except Exception as exc:
+            lines.append(f"    GAMEOBJECT READ ERROR={type(exc).__name__}: {exc}")
+
+lines.append("")
 lines.append("ALL GAMEOBJECTS UNDER MENU CANVAS BY RAW FILE-LOCAL REFERENCES:")
 # Report every candidate GameObject in paths with Button/Power/Pause/Control names.
 for obj in objects:
