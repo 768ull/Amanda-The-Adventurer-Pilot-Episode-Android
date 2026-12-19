@@ -174,6 +174,25 @@ jobs:
           test -s build/output/Amanda.The.Adventurer.Android-FPS-Removed.apk
           test -s build/output/Amanda.The.Adventurer.Android-FPS-Removed.apk.idsig
 
+      - name: Validate final APK before release
+        shell: bash
+        run: |
+          set -euo pipefail
+          APK="build/output/Amanda.The.Adventurer.Android-FPS-Removed.apk"
+          IDSIG="$APK.idsig"
+          zip -T "$APK"
+          unzip -t "$APK" >/dev/null
+          zipalign -c -P 16 -v 4 "$APK" | tee build/output/zipalign-verification.txt
+          apksigner verify --verbose --print-certs -v4-signature-file "$IDSIG" "$APK" | tee build/output/signature-verification-v1-v4.txt
+          aapt dump badging "$APK" | tee build/output/apk-badging.txt
+          grep -q "package: name='com.DuckGarage.AmandaTheAdventurer'" build/output/apk-badging.txt
+          grep -q "sdkVersion:'23'" build/output/apk-badging.txt
+          grep -q "targetSdkVersion:'35'" build/output/apk-badging.txt
+          grep -q "native-code: 'armeabi-v7a'" build/output/apk-badging.txt
+          cp "$APK" build/output/Amanda.The.Adventurer.Android-Keyboard-Quit-Fix.apk
+          cp "$IDSIG" build/output/Amanda.The.Adventurer.Android-Keyboard-Quit-Fix.apk.idsig
+          sha256sum "$APK" | tee build/output/apk-sha256.txt
+          echo "Installability checks: ZIP integrity, ZIP alignment, Android package metadata, ABI metadata, V1/V2/V3/V4 signatures." >> build/output/build-info.txt
 
       - name: Upload modified APK and build report
         uses: actions/upload-artifact@v7
@@ -182,6 +201,12 @@ jobs:
           path: |
             build/output/Amanda.The.Adventurer.Android-FPS-Removed.apk
             build/output/Amanda.The.Adventurer.Android-FPS-Removed.apk.idsig
+            build/output/Amanda.The.Adventurer.Android-Keyboard-Quit-Fix.apk
+            build/output/Amanda.The.Adventurer.Android-Keyboard-Quit-Fix.apk.idsig
+            build/output/apk-sha256.txt
+            build/output/apk-badging.txt
+            build/output/zipalign-verification.txt
+            build/output/signature-verification-v1-v4.txt
             build/output/build-info.txt
             build/output/patched-assembly.sha256
             build/output/signature-verification.txt
@@ -215,6 +240,8 @@ jobs:
             gh release upload Amanda-FPS-Removed \
               build/output/Amanda.The.Adventurer.Android-FPS-Removed.apk \
               build/output/Amanda.The.Adventurer.Android-FPS-Removed.apk.idsig \
+              build/output/Amanda.The.Adventurer.Android-Keyboard-Quit-Fix.apk \
+              build/output/Amanda.The.Adventurer.Android-Keyboard-Quit-Fix.apk.idsig \
               --repo "$GITHUB_REPOSITORY" --clobber
             gh release edit Amanda-FPS-Removed \
               --repo "$GITHUB_REPOSITORY" \
