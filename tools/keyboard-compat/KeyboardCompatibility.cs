@@ -320,7 +320,7 @@ public static class PauseButtonCompatibility
                 continue;
 
             if (component.gameObject.name != "Pause Button" ||
-                !!string.IsNullOrEmpty(component.gameObject.scene.name))
+                string.IsNullOrEmpty(component.gameObject.scene.name))
                 continue;
 
             found = true;
