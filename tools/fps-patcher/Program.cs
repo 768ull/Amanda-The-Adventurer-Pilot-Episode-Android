@@ -157,6 +157,57 @@ menuIl.InsertBefore(firstMenuInstruction, menuIl.Create(OpCodes.Ldarg_0));
 menuIl.InsertBefore(firstMenuInstruction, menuIl.Create(OpCodes.Callvirt, gameIsPausedGetter));
 menuIl.InsertBefore(firstMenuInstruction, menuIl.Create(OpCodes.Brtrue, pauseReturn));
 
+// The on-screen Rewired touch controls are implemented by these handlers.
+// They remain visible during PauseGame in the original scene, so taps on the pause
+// UI can also be consumed by the joystick / touch buttons. Ignore their input while
+// paused; keep the controls visible and reset the joystick to its neutral position.
+var touchButtonType = module.Types.FirstOrDefault(t => t.FullName == "Rewired.Demos.TouchButtonExample");
+var touchJoystickType = module.Types.FirstOrDefault(t => t.FullName == "Rewired.Demos.TouchJoystickExample");
+var menuInstanceGetter = menuManager.Methods.FirstOrDefault(m => m.Name == "get_Instance" && m.IsStatic && m.HasBody);
+var joystickRestart = touchJoystickType?.Methods.FirstOrDefault(m => m.Name == "Restart" && m.HasBody);
+var touchButtonDown = touchButtonType?.Methods.FirstOrDefault(m => m.Name.EndsWith("IPointerDownHandler.OnPointerDown", StringComparison.Ordinal) && m.HasBody);
+var touchJoystickDown = touchJoystickType?.Methods.FirstOrDefault(m => m.Name.EndsWith("IPointerDownHandler.OnPointerDown", StringComparison.Ordinal) && m.HasBody);
+var touchJoystickDrag = touchJoystickType?.Methods.FirstOrDefault(m => m.Name.EndsWith("IDragHandler.OnDrag", StringComparison.Ordinal) && m.HasBody);
+var touchJoystickUpdate = touchJoystickType?.Methods.FirstOrDefault(m => m.Name == "Update" && m.HasBody);
+if (touchButtonType is null || touchJoystickType is null || menuInstanceGetter is null ||
+    joystickRestart is null || touchButtonDown is null || touchJoystickDown is null ||
+    touchJoystickDrag is null || touchJoystickUpdate is null)
+{
+    Console.Error.WriteLine("Rewired touch-control handlers were not found; refusing to ship a build without pausing virtual controls safely.");
+    return 10;
+}
+
+void AddPausedInputGuard(MethodDefinition target, bool resetJoystick = false)
+{
+    if (!target.HasBody || target.Body.Instructions.Count == 0)
+        throw new InvalidOperationException($"Cannot guard empty method {target.FullName}.");
+
+    var processor = target.Body.GetILProcessor();
+    var firstOriginalInstruction = target.Body.Instructions[0];
+
+    // if (!MenuManager.Instance.GameIsPaused) continue;
+    // If this is the joystick Update loop, reset it first so no held direction
+    // remains latched when the pause menu is opened.
+    processor.InsertBefore(firstOriginalInstruction, processor.Create(OpCodes.Call, menuInstanceGetter));
+    processor.InsertBefore(firstOriginalInstruction, processor.Create(OpCodes.Callvirt, gameIsPausedGetter));
+    processor.InsertBefore(firstOriginalInstruction, processor.Create(OpCodes.Brfalse, firstOriginalInstruction));
+
+    if (resetJoystick)
+    {
+        processor.InsertBefore(firstOriginalInstruction, processor.Create(OpCodes.Ldarg_0));
+        processor.InsertBefore(firstOriginalInstruction, processor.Create(OpCodes.Call, joystickRestart));
+    }
+
+    processor.InsertBefore(firstOriginalInstruction, processor.Create(OpCodes.Ret));
+}
+
+AddPausedInputGuard(touchButtonDown);
+AddPausedInputGuard(touchJoystickDown);
+AddPausedInputGuard(touchJoystickDrag);
+AddPausedInputGuard(touchJoystickUpdate, resetJoystick: true);
+
+Console.WriteLine("Patched Rewired touch controls: virtual buttons and joystick ignore touches while paused; joystick resets to neutral.");
+
 module.Write(temporaryPath);
 File.Copy(temporaryPath, assemblyPath, overwrite: true);
 File.Delete(temporaryPath);
