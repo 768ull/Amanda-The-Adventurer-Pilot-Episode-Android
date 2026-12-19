@@ -115,7 +115,7 @@ public static class PausedVirtualControlsCompatibility
 
                 // Clear any held button/joystick state before disabling the input
                 // component. SendMessage is restricted to these two known controls.
-                behaviour.gameObject.SendMessage("Restart", SendMessageOptions.DontRequireReceiver);
+                behaviour.gameObject.SendMessage("Restart", null, SendMessageOptions.DontRequireReceiver);
                 behaviour.enabled = false;
             }
             else if (PreviousEnabledStates.TryGetValue(instanceId, out bool wasEnabled))
@@ -173,7 +173,7 @@ public static class PausedVirtualControlsCompatibility
                     continue;
 
                 var gameObject = behaviour.gameObject;
-                if (gameObject == null || string.IsNullOrEmpty(gameObject.scene.name))
+                if (gameObject == null || !gameObject.activeInHierarchy)
                     continue;
 
                 yield return behaviour;
@@ -231,6 +231,7 @@ public static class QuitConfirmationCompatibility
                 if (confirmationWindow != null)
                     confirmationWindow.gameObject.SendMessage(
                         "CloseConfirmationWindowButton",
+                        null,
                         UnityEngine.SendMessageOptions.DontRequireReceiver);
             });
 
