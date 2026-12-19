@@ -141,36 +141,44 @@ typingIl.Append(typingIl.Create(OpCodes.Ldfld, inputField));
 typingIl.Append(typingIl.Create(OpCodes.Call, refreshMethod));
 typingIl.Append(returnInstruction);
 
-// Keep the original ConfirmationWindow and its Yes/Application.Quit path.
-// Only connect the No control to the game's existing close method.
+// Restore the Quit button's complete expected action explicitly:
+ // route it to the original ConfirmationWindow.OpenConfirmationWindow method,
+ // passing the exact original prompt and Application.Quit callback. The helper
+ // also connects No to the original CloseConfirmationWindowButton method.
 var confirmationWindowType = module.Types.FirstOrDefault(t => t.FullName == "ConfirmationWindow");
-var openConfirmationWindow = confirmationWindowType?.Methods.FirstOrDefault(
-    m => m.Name == "OpenConfirmationWindow" && m.HasBody);
-if (confirmationWindowType is null || openConfirmationWindow is null)
+if (confirmationWindowType is null ||
+    !confirmationWindowType.Methods.Any(m => m.Name == "OpenConfirmationWindow" && m.HasBody) ||
+    !confirmationWindowType.Methods.Any(m => m.Name == "CloseConfirmationWindowButton" && m.HasBody))
 {
-    Console.Error.WriteLine("ConfirmationWindow.OpenConfirmationWindow was not found; refusing to patch a missing quit dialog.");
+    Console.Error.WriteLine("ConfirmationWindow open/close methods were not found; refusing to patch an unknown quit dialog.");
     return 10;
 }
 
-var bindNoButton = new MethodReference(
-    "BindNoButton",
+var mainPauseScreen = module.Types.FirstOrDefault(t => t.FullName == "MainPauseScreen");
+var quitButton = mainPauseScreen?.Methods.FirstOrDefault(
+    m => m.Name == "QuitButton" && m.HasBody && m.Parameters.Count == 0);
+if (mainPauseScreen is null || quitButton is null || quitButton.ReturnType.MetadataType != MetadataType.Void)
+{
+    Console.Error.WriteLine("MainPauseScreen.QuitButton() was not found; refusing to patch an unknown exit control.");
+    return 11;
+}
+
+var showQuitConfirmation = new MethodReference(
+    "ShowQuitConfirmation",
     module.TypeSystem.Void,
     new TypeReference("Amanda.AndroidCompatibility", "QuitConfirmationCompatibility", module, compatibilityName))
 {
     HasThis = false,
     CallingConvention = MethodCallingConvention.Default
 };
-bindNoButton.Parameters.Add(new ParameterDefinition(componentType));
 
-var openConfirmationIl = openConfirmationWindow.Body.GetILProcessor();
-var openConfirmationReturn = openConfirmationWindow.Body.Instructions.LastOrDefault(i => i.OpCode == OpCodes.Ret);
-if (openConfirmationReturn is null)
-{
-    Console.Error.WriteLine("ConfirmationWindow.OpenConfirmationWindow has no return; refusing to patch an unknown method.");
-    return 11;
-}
-openConfirmationIl.InsertBefore(openConfirmationReturn, openConfirmationIl.Create(OpCodes.Ldarg_0));
-openConfirmationIl.InsertBefore(openConfirmationReturn, openConfirmationIl.Create(OpCodes.Call, bindNoButton));
+// Only this UI action is redirected. The helper invokes the original game's
+// confirmation window with the original message and original Application.Quit
+// callback. MenuManager and all Rewired/gameplay methods remain unchanged.
+quitButton.Body = new MethodBody(quitButton) { InitLocals = false };
+var quitIl = quitButton.Body.GetILProcessor();
+quitIl.Append(quitIl.Create(OpCodes.Call, showQuitConfirmation));
+quitIl.Append(quitIl.Create(OpCodes.Ret));
 
 // Explicit guard: no part of the pause/gameplay input pipeline may be modified.
 foreach (var pair in protectedMethods)
@@ -186,7 +194,7 @@ foreach (var pair in protectedMethods)
 }
 
 Console.WriteLine("PauseButton, MenuManager, Rewired touch controls, and gameplay input mappings are not patched.");
-Console.WriteLine("Quit confirmation: No calls the original close method; Yes remains untouched.");
+Console.WriteLine("Patched MainPauseScreen.QuitButton to show the original confirmation window; No calls the original close method and Yes keeps Application.Quit.");
 
 module.Write(temporaryPath);
 File.Copy(temporaryPath, assemblyPath, overwrite: true);
