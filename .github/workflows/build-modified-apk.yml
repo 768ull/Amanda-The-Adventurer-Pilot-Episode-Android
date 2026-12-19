@@ -1,0 +1,158 @@
+name: Build Amanda FPS-Removed APK
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - ".github/workflows/build-modified-apk.yml"
+      - "tools/fps-patcher/**"
+
+permissions:
+  contents: write
+
+concurrency:
+  group: amanda-fps-removed-apk
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out patch project
+        uses: actions/checkout@v4
+
+      - name: Set up .NET
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 8.0.x
+
+      - name: Set up Java
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Set up Android build tools
+        uses: android-actions/setup-android@v3
+
+      - name: Download original APK
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p build/original build/managed build/staging build/output
+          curl -fL --retry 3 \
+            "https://github.com/768ull/Amanda-The-Adventurer-Pilot-Episode-Android/releases/download/Amanda/Amanda.The.Adventurer.Android.apk" \
+            -o build/original/Amanda.The.Adventurer.Android.original.apk
+          echo "ORIGINAL_SHA256=$(sha256sum build/original/Amanda.The.Adventurer.Android.original.apk | cut -d' ' -f1)" >> "$GITHUB_ENV"
+          unzip -p build/original/Amanda.The.Adventurer.Android.original.apk \
+            assets/bin/Data/Managed/Assembly-CSharp.dll \
+            > build/managed/Assembly-CSharp.dll
+          test -s build/managed/Assembly-CSharp.dll
+
+      - name: Patch the Unity FPS overlay
+        shell: bash
+        run: |
+          set -euo pipefail
+          dotnet run --project tools/fps-patcher/Program.csproj --configuration Release -- build/managed/Assembly-CSharp.dll
+          test -s build/managed/Assembly-CSharp.dll
+
+      - name: Repack the original game without its old APK signatures
+        shell: bash
+        run: |
+          set -euo pipefail
+          APK="build/output/Amanda.The.Adventurer.Android-FPS-Removed-unsigned.apk"
+          cp build/original/Amanda.The.Adventurer.Android.original.apk "$APK"
+          zip -q -d "$APK" META-INF/CERT.RSA META-INF/CERT.SF META-INF/MANIFEST.MF || true
+          mkdir -p build/staging/assets/bin/Data/Managed
+          cp build/managed/Assembly-CSharp.dll build/staging/assets/bin/Data/Managed/Assembly-CSharp.dll
+          (cd build/staging && zip -q -9 "$GITHUB_WORKSPACE/$APK" assets/bin/Data/Managed/Assembly-CSharp.dll)
+          unzip -p "$APK" assets/bin/Data/Managed/Assembly-CSharp.dll | sha256sum > build/output/patched-assembly.sha256
+          grep -q "$(sha256sum build/managed/Assembly-CSharp.dll | cut -d' ' -f1)" build/output/patched-assembly.sha256
+          if unzip -Z1 "$APK" | grep -q '^META-INF/CERT\.RSA$'; then
+            echo "Old APK signature metadata remains in the archive." >&2
+            exit 1
+          fi
+          echo "Original APK SHA-256: $ORIGINAL_SHA256" > build/output/build-info.txt
+          echo "Patched assembly SHA-256: $(sha256sum build/managed/Assembly-CSharp.dll | cut -d' ' -f1)" >> build/output/build-info.txt
+          echo "Patch: ShowFPS visual GameObject disabled; FPSBypass preserved." >> build/output/build-info.txt
+
+      - name: Install Android SDK build-tools
+        shell: bash
+        run: |
+          set -euo pipefail
+          yes | sdkmanager --licenses >/dev/null
+          sdkmanager "build-tools;36.0.0"
+          echo "$ANDROID_HOME/build-tools/36.0.0" >> "$GITHUB_PATH"
+
+      - name: Align and sign APK (V1/V2/V3/V4)
+        shell: bash
+        run: |
+          set -euo pipefail
+          zipalign -f -P 16 -v 4 \
+            build/output/Amanda.The.Adventurer.Android-FPS-Removed-unsigned.apk \
+            build/output/Amanda.The.Adventurer.Android-FPS-Removed-aligned.apk
+          keytool -genkeypair -v \
+            -keystore build/output/amanda-release-key.jks \
+            -storepass "$AMANDA_STORE_PASS" \
+            -keypass "$AMANDA_KEY_PASS" \
+            -alias amanda \
+            -keyalg RSA -keysize 3072 -validity 10000 \
+            -dname "CN=Amanda The Adventurer Android, OU=Release, O=768ull, C=BR"
+          apksigner sign \
+            --ks build/output/amanda-release-key.jks \
+            --ks-key-alias amanda \
+            --ks-pass env:AMANDA_STORE_PASS \
+            --key-pass env:AMANDA_KEY_PASS \
+            --v1-signing-enabled true \
+            --v2-signing-enabled true \
+            --v3-signing-enabled true \
+            --v4-signing-enabled true \
+            --out build/output/Amanda.The.Adventurer.Android-FPS-Removed.apk \
+            build/output/Amanda.The.Adventurer.Android-FPS-Removed-aligned.apk
+          apksigner verify --verbose --print-certs build/output/Amanda.The.Adventurer.Android-FPS-Removed.apk | tee build/output/signature-verification.txt
+          test -s build/output/Amanda.The.Adventurer.Android-FPS-Removed.apk
+          test -s build/output/Amanda.The.Adventurer.Android-FPS-Removed.apk.idsig
+
+        env:
+          AMANDA_STORE_PASS: ${{ runner.temp }}-Amanda-Store-Only-2026
+          AMANDA_KEY_PASS: ${{ runner.temp }}-Amanda-Key-Only-2026
+
+      - name: Upload modified APK and build report
+        uses: actions/upload-artifact@v4
+        with:
+          name: Amanda-The-Adventurer-FPS-Removed
+          path: |
+            build/output/Amanda.The.Adventurer.Android-FPS-Removed.apk
+            build/output/Amanda.The.Adventurer.Android-FPS-Removed.apk.idsig
+            build/output/build-info.txt
+            build/output/patched-assembly.sha256
+            build/output/signature-verification.txt
+          if-no-files-found: error
+          retention-days: 30
+
+      - name: Publish a new version without replacing the original
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          cat > build/output/release-notes.md <<'EOF'
+          ## Amanda The Adventurer (Pilot Episode) — FPS Removed
+
+          - Removed the in-game FPS counter and its visual label by disabling the ShowFPS overlay object.
+          - Preserved the separate FPSBypass component and its 144 FPS frame pacing setting.
+          - Kept the original game assets, scenes, audio, and gameplay package.
+          - APK aligned and signed with V1, V2, V3, and V4 signature schemes.
+
+          **Installation note:** this build uses a new signing certificate because the original private signing key is not present in the repository. Android will not install it as an update over the previous APK. Back up any game saves, uninstall the previous build, then install this one.
+
+          **Engine note:** the repository contains a packaged Unity Mono build (Unity 6.0.0.47f1), not the full Unity Editor project. This release applies a targeted managed-assembly patch; it does not claim to upgrade the Unity engine.
+          EOF
+          gh release create Amanda-FPS-Removed \
+            build/output/Amanda.The.Adventurer.Android-FPS-Removed.apk \
+            build/output/Amanda.The.Adventurer.Android-FPS-Removed.apk.idsig \
+            --repo "$GITHUB_REPOSITORY" \
+            --title "Amanda The Adventurer Android — FPS Removed" \
+            --notes-file build/output/release-notes.md \
+            --latest
