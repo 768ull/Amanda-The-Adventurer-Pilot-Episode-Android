@@ -85,7 +85,27 @@ public static class KeyboardCompatibility
 /// </summary>
 public static class PausedVirtualControlsCompatibility
 {
-    private static readonly System.Collections.Generic.Dictionary<int, bool> PreviousEnabledStates = new();
+    private sealed class SavedControlState
+    {
+        public readonly UnityEngine.Behaviour Component;
+        public readonly bool WasEnabled;
+        public readonly bool IsJoystick;
+
+        public SavedControlState(UnityEngine.Behaviour component)
+        {
+            Component = component;
+            WasEnabled = component.enabled;
+            IsJoystick = string.Equals(
+                component.GetType().FullName,
+                "Rewired.Demos.TouchJoystickExample",
+                System.StringComparison.Ordinal);
+        }
+    }
+
+    // Keep direct component references. Re-querying at Resume can miss controls
+    // whose parent became inactive while the pause menu was open (leaving Use
+    // disabled after gameplay resumes).
+    private static readonly System.Collections.Generic.Dictionary<int, SavedControlState> PreviousEnabledStates = new();
     private static readonly string[] VirtualControlTypeNames =
     {
         "Rewired.Demos.TouchButtonExample",
@@ -99,38 +119,64 @@ public static class PausedVirtualControlsCompatibility
         if (controlsPaused == paused)
             return;
 
-        controlsPaused = paused;
-
-        foreach (var behaviour in FindVirtualControls())
+        if (paused)
         {
-            if (behaviour == null || behaviour.gameObject == null)
-                continue;
+            controlsPaused = true;
+            PreviousEnabledStates.Clear();
 
-            int instanceId = behaviour.GetInstanceID();
-
-            if (paused)
+            foreach (var behaviour in FindVirtualControls())
             {
-                if (!PreviousEnabledStates.ContainsKey(instanceId))
-                    PreviousEnabledStates[instanceId] = behaviour.enabled;
+                if (behaviour == null || behaviour.gameObject == null)
+                    continue;
 
-                // Clear any held button/joystick state before disabling the input
-                // component. Reflection invokes the original zero-argument Restart methods.
-                InvokeRestart(behaviour);
+                int instanceId = behaviour.GetInstanceID();
+                if (PreviousEnabledStates.ContainsKey(instanceId))
+                    continue;
+
+                var state = new SavedControlState(behaviour);
+                PreviousEnabledStates.Add(instanceId, state);
+
+                if (!state.WasEnabled)
+                    continue;
+
+                // Reset only the joystick's axis. Do not invoke Restart on
+                // TouchButtonExample: that can clear the gameplay Use/Interact
+                // button state and its internal Rewired binding.
+                if (state.IsJoystick)
+                    InvokeRestart(behaviour);
+
                 behaviour.enabled = false;
             }
-            else if (PreviousEnabledStates.TryGetValue(instanceId, out bool wasEnabled))
-            {
-                behaviour.enabled = wasEnabled;
-                PreviousEnabledStates.Remove(instanceId);
 
-                // Ensure the joystick is centred and no virtual button remains held.
-                if (wasEnabled)
-                    InvokeRestart(behaviour);
-            }
+            UnityEngine.Debug.Log(
+                "Amanda pause compatibility: disabled " +
+                PreviousEnabledStates.Count +
+                " virtual input components; saved their exact prior states.");
+            return;
         }
 
-        if (!paused)
-            PreviousEnabledStates.Clear();
+        // Restore the exact component instances captured on pause. Do not depend
+        // on Resources.FindObjectsOfTypeAll or activeInHierarchy during Resume.
+        foreach (var state in PreviousEnabledStates.Values)
+        {
+            var behaviour = state.Component;
+            if (behaviour == null)
+                continue;
+
+            behaviour.enabled = state.WasEnabled;
+
+            if (state.WasEnabled && state.IsJoystick)
+                InvokeRestart(behaviour);
+        }
+
+        int restored = PreviousEnabledStates.Count;
+        PreviousEnabledStates.Clear();
+        controlsPaused = false;
+
+        UnityEngine.Debug.Log(
+            "Amanda pause compatibility: restored " +
+            restored +
+            " virtual input components to their original enabled states.");
     }
 
     private static void InvokeRestart(UnityEngine.Behaviour behaviour)
