@@ -226,8 +226,8 @@ jobs:
           - Removed the in-game FPS counter and its visual label by disabling the ShowFPS overlay object.
           - Preserved the separate FPSBypass component and its 144 FPS frame pacing setting.
           - Fixed Android physical-keyboard input: detects hardware keyboards and configures TMP to hide the soft keyboard only while hardware input is present.\n          - Removed per-frame re-selection / reactivation of the typing field, preventing focus flicker and interrupted character entry.
-          - Preserved the game original quit-confirmation flow and its built-in Yes/No button handlers without adding custom button listeners.
-          - Fixed pause input isolation: the Pause action cannot toggle the pause menu closed while paused, virtual joystick and touch buttons ignore touches while the pause menu is open, and the joystick resets to neutral. Resume remains available through the original Resume button.
+          - Kept the original “Are you sure you want to quit?” confirmation window. The No control now calls the original CloseConfirmationWindowButton method; Yes continues to call Application.Quit().
+          - Fixed pause input isolation: only the Rewired virtual joystick/button input components are disabled while the pause menu is open; their visuals remain visible and the original Resume button restores them.
           - Kept the original game assets, scenes, audio, and gameplay package.
           - APK aligned and signed with V1, V2, V3, and V4 signature schemes.
           - Build tools: Android SDK Platform 37.2 (extension 25), Build Tools 37.0.0, JDK 27, and .NET 11.
