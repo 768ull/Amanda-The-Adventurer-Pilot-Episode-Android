@@ -131,37 +131,31 @@ typingIl.Append(typingIl.Create(OpCodes.Ldfld, inputField));
 typingIl.Append(typingIl.Create(OpCodes.Call, refreshMethod));
 typingIl.Append(returnInstruction);
 
-// The quit confirmation in the original game exposes a close method, but the
-// built Android dialog has no reliable serialized OnClick binding for its No
-// button. Add a click handler to the dialog's visible No/Cancel button each time
-// it opens. The handler hides only this dialog, not the pause menu or the game.
-var confirmationWindow = module.Types.FirstOrDefault(t => t.FullName == "ConfirmationWindow");
-var openConfirmation = confirmationWindow?.Methods.FirstOrDefault(m => m.Name == "OpenConfirmationWindow" && m.HasBody);
-if (confirmationWindow is null || openConfirmation is null)
+// The original player controller already ignores gameplay input while paused.
+// The separate Pause action, however, is still polled by MenuManager.Update.
+// Prevent that gameplay action from toggling the pause menu closed while paused;
+// the original ResumeButton remains the UI path that resumes the game.
+var menuManager = module.Types.FirstOrDefault(t => t.FullName == "MenuManager");
+var menuUpdate = menuManager?.Methods.FirstOrDefault(m => m.Name == "Update" && m.HasBody);
+var gameIsPausedGetter = menuManager?.Methods.FirstOrDefault(m => m.Name == "get_GameIsPaused" && m.HasBody);
+if (menuManager is null || menuUpdate is null || gameIsPausedGetter is null)
 {
-    Console.Error.WriteLine("ConfirmationWindow.OpenConfirmationWindow was not found; refusing to ship without the No-button fix.");
+    Console.Error.WriteLine("MenuManager.Update or get_GameIsPaused was not found; refusing to patch an unknown pause flow.");
     return 8;
 }
 
-var bindNoButton = new MethodReference(
-    "BindNoButton",
-    module.TypeSystem.Void,
-    new TypeReference("Amanda.AndroidCompatibility", "QuitConfirmationCompatibility", module, compatibilityName))
+var pauseReturn = menuUpdate.Body.Instructions.LastOrDefault(i => i.OpCode == OpCodes.Ret);
+if (pauseReturn is null || menuUpdate.Body.Instructions.Count == 0)
 {
-    HasThis = false,
-    CallingConvention = MethodCallingConvention.Default
-};
-bindNoButton.Parameters.Add(new ParameterDefinition(componentType));
-
-var confirmationIl = openConfirmation.Body.GetILProcessor();
-var confirmationReturn = openConfirmation.Body.Instructions.LastOrDefault(i => i.OpCode == OpCodes.Ret);
-if (confirmationReturn is null)
-{
-    Console.Error.WriteLine("ConfirmationWindow.OpenConfirmationWindow has no return instruction; refusing unsafe patch.");
+    Console.Error.WriteLine("MenuManager.Update has no safe return target; refusing to patch an unknown pause flow.");
     return 9;
 }
-confirmationIl.InsertBefore(confirmationReturn, confirmationIl.Create(OpCodes.Ldarg_0));
-confirmationIl.InsertBefore(confirmationReturn, confirmationIl.Create(OpCodes.Call, bindNoButton));
+
+var firstMenuInstruction = menuUpdate.Body.Instructions[0];
+var menuIl = menuUpdate.Body.GetILProcessor();
+menuIl.InsertBefore(firstMenuInstruction, menuIl.Create(OpCodes.Ldarg_0));
+menuIl.InsertBefore(firstMenuInstruction, menuIl.Create(OpCodes.Callvirt, gameIsPausedGetter));
+menuIl.InsertBefore(firstMenuInstruction, menuIl.Create(OpCodes.Brtrue, pauseReturn));
 
 module.Write(temporaryPath);
 File.Copy(temporaryPath, assemblyPath, overwrite: true);
@@ -170,5 +164,5 @@ File.Delete(temporaryPath);
 Console.WriteLine("Patched ShowFPS: the visual FPS overlay is disabled; FPSBypass is preserved.");
 Console.WriteLine("Patched TypingInput.Update: TMP focus is restored only when lost, not every frame.");
 Console.WriteLine("Added Android physical-keyboard detection and focus-stability compatibility.");
-Console.WriteLine("Patched ConfirmationWindow.OpenConfirmationWindow to ensure No closes only the quit dialog.");
+Console.WriteLine("Patched MenuManager.Update to ignore the Pause action while the pause menu is open; ResumeButton remains functional.");
 return 0;
