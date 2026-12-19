@@ -137,13 +137,49 @@ jobs:
             echo "Android Platform Tools: installed"
           } | tee build/output/toolchain-info.txt
 
-      - name: Generate one-time signing password
+      - name: Load persistent signing identity
+        env:
+          AMANDA_SIGNING_BUNDLE: ${{ secrets.AMANDA_SIGNING_BUNDLE }}
         shell: bash
         run: |
           set -euo pipefail
-          PASS="$(openssl rand -hex 32)"
-          echo "AMANDA_STORE_PASS=$PASS" >> "$GITHUB_ENV"
-          echo "AMANDA_KEY_PASS=$PASS" >> "$GITHUB_ENV"
+          if [ -z "${AMANDA_SIGNING_BUNDLE:-}" ]; then
+            echo "::error title=Persistent signing key missing::Add the repository Actions secret AMANDA_SIGNING_BUNDLE using the supplied AMANDA_SIGNING_BUNDLE.txt file, then run this workflow again."
+            exit 1
+          fi
+          BUNDLE_FILE="$RUNNER_TEMP/amanda-signing-bundle.txt"
+          printf '%s\n' "$AMANDA_SIGNING_BUNDLE" > "$BUNDLE_FILE"
+          get_value() {
+            awk -v key="$1" 'index($0, key "=") == 1 { print substr($0, length(key) + 2); exit }' "$BUNDLE_FILE"
+          }
+          KEYSTORE_TYPE="$(get_value KEYSTORE_TYPE)"
+          KEYSTORE_BASE64="$(get_value KEYSTORE_BASE64)"
+          STORE_PASS="$(get_value STORE_PASSWORD)"
+          KEY_ALIAS="$(get_value KEY_ALIAS)"
+          KEY_PASS="$(get_value KEY_PASSWORD)"
+          if [ -z "$KEYSTORE_TYPE" ] || [ -z "$KEYSTORE_BASE64" ] || [ -z "$STORE_PASS" ] || [ -z "$KEY_ALIAS" ] || [ -z "$KEY_PASS" ]; then
+            echo "::error::AMANDA_SIGNING_BUNDLE is incomplete. Use the complete supplied TXT bundle."
+            rm -f "$BUNDLE_FILE"
+            exit 1
+          fi
+          case "$KEYSTORE_TYPE" in
+            JKS|PKCS12) ;;
+            *) echo "::error::Unsupported keystore type in AMANDA_SIGNING_BUNDLE"; exit 1 ;;
+          esac
+          echo "::add-mask::$STORE_PASS"
+          echo "::add-mask::$KEY_PASS"
+          mkdir -p build/signing
+          printf '%s' "$KEYSTORE_BASE64" | base64 --decode > build/signing/amanda-release-key.jks
+          test -s build/signing/amanda-release-key.jks
+          keytool -list -keystore build/signing/amanda-release-key.jks -storetype "$KEYSTORE_TYPE" -storepass "$STORE_PASS" -alias "$KEY_ALIAS" >/dev/null
+          {
+            echo "AMANDA_STORE_PASS=$STORE_PASS"
+            echo "AMANDA_KEY_PASS=$KEY_PASS"
+            echo "AMANDA_KEY_ALIAS=$KEY_ALIAS"
+            echo "AMANDA_KEYSTORE_TYPE=$KEYSTORE_TYPE"
+          } >> "$GITHUB_ENV"
+          rm -f "$BUNDLE_FILE"
+          echo "Persistent Amanda signing identity loaded and validated."
 
       - name: Align and sign APK (V1/V2/V3/V4)
         shell: bash
@@ -152,16 +188,10 @@ jobs:
           zipalign -f -P 16 -v 4 \
             build/output/Amanda.The.Adventurer.Android-FPS-Removed-unsigned.apk \
             build/output/Amanda.The.Adventurer.Android-FPS-Removed-aligned.apk
-          keytool -genkeypair -v \
-            -keystore build/output/amanda-release-key.jks \
-            -storepass "$AMANDA_STORE_PASS" \
-            -keypass "$AMANDA_KEY_PASS" \
-            -alias amanda \
-            -keyalg RSA -keysize 3072 -validity 10000 \
-            -dname "CN=Amanda The Adventurer Android, OU=Release, O=768ull, C=BR"
           apksigner sign \
-            --ks build/output/amanda-release-key.jks \
-            --ks-key-alias amanda \
+            --ks build/signing/amanda-release-key.jks \
+            --ks-type "$AMANDA_KEYSTORE_TYPE" \
+            --ks-key-alias "$AMANDA_KEY_ALIAS" \
             --ks-pass env:AMANDA_STORE_PASS \
             --key-pass env:AMANDA_KEY_PASS \
             --v1-signing-enabled true \
@@ -193,6 +223,7 @@ jobs:
           cp "$IDSIG" build/output/Amanda.The.Adventurer.Android-Keyboard-Quit-Fix.apk.idsig
           sha256sum "$APK" | tee build/output/apk-sha256.txt
           echo "Installability checks: ZIP integrity, ZIP alignment, Android package metadata, ABI metadata, V1/V2/V3/V4 signatures." >> build/output/build-info.txt
+          echo "Signing identity: stable persistent Amanda release keystore loaded from Actions secret AMANDA_SIGNING_BUNDLE; certificate remains the same for future updates." >> build/output/build-info.txt
 
       - name: Upload modified APK and build report
         uses: actions/upload-artifact@v7
@@ -231,11 +262,11 @@ jobs:
           - Preserved the original MenuManager.Update, MenuManager.PauseGame, MenuManager.Start, MainPauseScreen.QuitButton/ResumeButton, ConfirmationWindow, PauseMenu, and serialized pause-dialog button events. No pause-button hooks or guessed runtime button listeners are injected.
           - Rewired TouchButton, TouchJoystick, TouchPad components and the original Pause action mapping are left untouched. Virtual movement and the Power/Pause control remain under the original game logic.
           - Kept the original game assets, scenes, audio, and gameplay package.
-          - APK aligned and signed with V1, V2, V3, and V4 signature schemes.
+          - APK aligned and signed with V1, V2, V3, and V4 signature schemes using one persistent release certificate stored in the AMANDA_SIGNING_BUNDLE Actions secret. Future builds will retain this signer so Android can install updates normally.
           - Build tools: Android SDK Platform 37.2 (extension 25), Build Tools 37.0.0, JDK 27, and .NET 11.
           - The existing APK targetSdkVersion is preserved; this binary-patch pipeline does not rewrite the Unity manifest.
 
-          **Installation note:** this build uses a new signing certificate because the original private signing key is not present in the repository. Android will not install it as an update over the previous APK. Back up any game saves, uninstall the previous build, then install this one.
+          **Installation note:** this is the first build using the persistent Amanda release key. Because earlier builds used temporary per-build keys, Android will not update those installations in place. Back up game saves and uninstall the older Amanda build once before installing this release. All later builds signed with this persistent key can update it normally.
 
           **Engine note:** the repository contains a packaged Unity Mono build (Unity 6.0.0.47f1), not the full Unity Editor project. This release applies a targeted managed-assembly patch; it does not claim to upgrade the Unity engine.
           EOF
