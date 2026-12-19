@@ -96,7 +96,7 @@ jobs:
           echo "Patched assembly SHA-256: $(sha256sum build/managed/Assembly-CSharp.dll | cut -d' ' -f1)" >> build/output/build-info.txt
           echo "Patch: only ShowFPS and its TMP text components are disabled; GameObjects and FPSBypass are preserved." >> build/output/build-info.txt
           echo "Keyboard fix: hardware keyboard detection toggles TMP shouldHideSoftKeyboard; TypingInput no longer steals focus/repositions caret every frame." >> build/output/build-info.txt
-          echo "Input preservation: original MenuManager.Update/PauseGame/Start and all Rewired virtual controls are untouched; only the No button in the quit dialog receives a compatibility listener." >> build/output/build-info.txt
+          echo "Input/UI preservation: original MenuManager, MainPauseScreen Quit/Resume, ConfirmationWindow, PauseMenu, serialized Yes/No button events and all Rewired virtual controls are untouched. No runtime button lookup or listener injection is performed." >> build/output/build-info.txt
           echo "Added managed helper: Amanda.KeyboardCompatibility.dll." >> build/output/build-info.txt
           echo "Build toolchain: Android SDK 37.2 (extension 25) / Build Tools 37.0.0 / JDK 27 / .NET 11" >> build/output/build-info.txt
           echo "APK targetSdkVersion: preserved from the original Unity package; not rewritten by this binary-patching pipeline." >> build/output/build-info.txt
@@ -228,7 +228,7 @@ jobs:
           - Fixed Android physical-keyboard input: detects hardware keyboards and configures TMP to hide the soft keyboard only while hardware input is present.
           - Removed per-frame re-selection / reactivation of the typing field, preventing focus flicker and interrupted character entry.
           - Kept the original “Are you sure you want to quit?” confirmation window. The No control now calls the original CloseConfirmationWindowButton method; Yes continues to call Application.Quit().
-          - Preserved the original MenuManager.Update, MenuManager.PauseGame, and MenuManager.Start methods without injecting pause-button hooks.
+          - Preserved the original MenuManager.Update, MenuManager.PauseGame, MenuManager.Start, MainPauseScreen.QuitButton/ResumeButton, ConfirmationWindow, PauseMenu, and serialized pause-dialog button events. No pause-button hooks or guessed runtime button listeners are injected.
           - Rewired TouchButton, TouchJoystick, TouchPad components and the original Pause action mapping are left untouched. Virtual movement and the Power/Pause control remain under the original game logic.
           - Kept the original game assets, scenes, audio, and gameplay package.
           - APK aligned and signed with V1, V2, V3, and V4 signature schemes.
