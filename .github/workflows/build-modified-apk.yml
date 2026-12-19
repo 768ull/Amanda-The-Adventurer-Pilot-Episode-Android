@@ -96,7 +96,7 @@ jobs:
           echo "Patched assembly SHA-256: $(sha256sum build/managed/Assembly-CSharp.dll | cut -d' ' -f1)" >> build/output/build-info.txt
           echo "Patch: ShowFPS visual GameObject disabled; FPSBypass preserved." >> build/output/build-info.txt
           echo "Keyboard fix: hardware keyboard detection toggles TMP shouldHideSoftKeyboard; TypingInput no longer steals focus/repositions caret every frame." >> build/output/build-info.txt
-          echo "Quit dialog fix: dynamically binds the No/Cancel button to close only ConfirmationWindow; the game remains paused." >> build/output/build-info.txt
+          echo "Pause fix: preserves the original ConfirmationWindow Yes/No handlers and ignores the Pause gameplay action while the pause menu is open; ResumeButton remains functional." >> build/output/build-info.txt
           echo "Added managed helper: Amanda.KeyboardCompatibility.dll." >> build/output/build-info.txt
           echo "Build toolchain: Android SDK 37.2 (extension 25) / Build Tools 37.0.0 / JDK 27 / .NET 11" >> build/output/build-info.txt
           echo "APK targetSdkVersion: preserved from the original Unity package; not rewritten by this binary-patching pipeline." >> build/output/build-info.txt
