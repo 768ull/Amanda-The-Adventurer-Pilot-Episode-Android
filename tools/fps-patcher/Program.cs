@@ -131,11 +131,44 @@ typingIl.Append(typingIl.Create(OpCodes.Ldfld, inputField));
 typingIl.Append(typingIl.Create(OpCodes.Call, refreshMethod));
 typingIl.Append(returnInstruction);
 
+// The quit confirmation in the original game exposes a close method, but the
+// built Android dialog has no reliable serialized OnClick binding for its No
+// button. Add a click handler to the dialog's visible No/Cancel button each time
+// it opens. The handler hides only this dialog, not the pause menu or the game.
+var confirmationWindow = module.Types.FirstOrDefault(t => t.FullName == "ConfirmationWindow");
+var openConfirmation = confirmationWindow?.Methods.FirstOrDefault(m => m.Name == "OpenConfirmationWindow" && m.HasBody);
+if (confirmationWindow is null || openConfirmation is null)
+{
+    Console.Error.WriteLine("ConfirmationWindow.OpenConfirmationWindow was not found; refusing to ship without the No-button fix.");
+    return 8;
+}
+
+var bindNoButton = new MethodReference(
+    "BindNoButton",
+    module.TypeSystem.Void,
+    new TypeReference("Amanda.AndroidCompatibility", "QuitConfirmationCompatibility", module, compatibilityName))
+{
+    HasThis = false,
+    CallingConvention = MethodCallingConvention.Default
+};
+bindNoButton.Parameters.Add(new ParameterDefinition(componentType));
+
+var confirmationIl = openConfirmation.Body.GetILProcessor();
+var confirmationReturn = openConfirmation.Body.Instructions.LastOrDefault(i => i.OpCode == OpCodes.Ret);
+if (confirmationReturn is null)
+{
+    Console.Error.WriteLine("ConfirmationWindow.OpenConfirmationWindow has no return instruction; refusing unsafe patch.");
+    return 9;
+}
+confirmationIl.InsertBefore(confirmationReturn, confirmationIl.Create(OpCodes.Ldarg_0));
+confirmationIl.InsertBefore(confirmationReturn, confirmationIl.Create(OpCodes.Call, bindNoButton));
+
 module.Write(temporaryPath);
 File.Copy(temporaryPath, assemblyPath, overwrite: true);
 File.Delete(temporaryPath);
 
 Console.WriteLine("Patched ShowFPS: the visual FPS overlay is disabled; FPSBypass is preserved.");
 Console.WriteLine("Patched TypingInput.Update: TMP focus is restored only when lost, not every frame.");
-Console.WriteLine("Added Amanda.KeyboardCompatibility reference for dynamic Android physical-keyboard detection.");
+Console.WriteLine("Added Android physical-keyboard detection and focus-stability compatibility.");
+Console.WriteLine("Patched ConfirmationWindow.OpenConfirmationWindow to ensure No closes only the quit dialog.");
 return 0;
