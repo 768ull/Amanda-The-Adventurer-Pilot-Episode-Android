@@ -50,6 +50,7 @@ jobs:
           unzip -q "$RUNNER_TEMP/amanda.apk" 'assets/bin/Data/*' -d "$RUNNER_TEMP/apk-data"
           python tools/inspect-unity-pause.py "$RUNNER_TEMP/apk-data/assets/bin/Data"
           python tools/inspect-unity-pointers.py "$RUNNER_TEMP/apk-data/assets/bin/Data" "$RUNNER_TEMP/report"
+          python tools/inspect-unity-scriptmap.py "$RUNNER_TEMP/apk-data/assets/bin/Data" "$RUNNER_TEMP/report"
 
       - name: Decompile gameplay and Rewired input classes
         shell: bash
