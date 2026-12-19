@@ -114,7 +114,7 @@ public static class PausedVirtualControlsCompatibility
                     PreviousEnabledStates[instanceId] = behaviour.enabled;
 
                 // Clear any held button/joystick state before disabling the input
-                // component. SendMessage is restricted to these two known controls.
+                // component. Reflection invokes the original zero-argument Restart methods.
                 InvokeRestart(behaviour);
                 behaviour.enabled = false;
             }
@@ -125,7 +125,7 @@ public static class PausedVirtualControlsCompatibility
 
                 // Ensure the joystick is centred and no virtual button remains held.
                 if (wasEnabled)
-                    behaviour.gameObject.SendMessage("Restart", SendMessageOptions.DontRequireReceiver);
+                    InvokeRestart(behaviour);
             }
         }
 
@@ -249,11 +249,23 @@ public static class QuitConfirmationCompatibility
 
             noButton.onClick.AddListener(() =>
             {
-                if (confirmationWindow != null)
-                    confirmationWindow.gameObject.SendMessage(
-                        "CloseConfirmationWindowButton",
-                        null,
-                        UnityEngine.SendMessageOptions.DontRequireReceiver);
+                if (confirmationWindow == null)
+                    return;
+
+                var closeMethod = confirmationWindow.GetType().GetMethod(
+                    "CloseConfirmationWindowButton",
+                    System.Reflection.BindingFlags.Instance |
+                    System.Reflection.BindingFlags.Public |
+                    System.Reflection.BindingFlags.NonPublic);
+                if (closeMethod == null)
+                {
+                    UnityEngine.Debug.LogWarning(
+                        "Quit confirmation: original CloseConfirmationWindowButton method was not found.",
+                        confirmationWindow);
+                    return;
+                }
+
+                closeMethod.Invoke(confirmationWindow, null);
             });
 
             UnityEngine.Debug.Log("Quit confirmation: wired No to the game's original CloseConfirmationWindowButton.", noButton);
