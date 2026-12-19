@@ -115,7 +115,7 @@ public static class PausedVirtualControlsCompatibility
 
                 // Clear any held button/joystick state before disabling the input
                 // component. SendMessage is restricted to these two known controls.
-                behaviour.gameObject.SendMessage("Restart", null, SendMessageOptions.DontRequireReceiver);
+                InvokeRestart(behaviour);
                 behaviour.enabled = false;
             }
             else if (PreviousEnabledStates.TryGetValue(instanceId, out bool wasEnabled))
@@ -131,6 +131,23 @@ public static class PausedVirtualControlsCompatibility
 
         if (!paused)
             PreviousEnabledStates.Clear();
+    }
+
+    private static void InvokeRestart(UnityEngine.Behaviour behaviour)
+    {
+        try
+        {
+            var restart = behaviour.GetType().GetMethod(
+                "Restart",
+                System.Reflection.BindingFlags.Instance |
+                System.Reflection.BindingFlags.Public |
+                System.Reflection.BindingFlags.NonPublic);
+            restart?.Invoke(behaviour, null);
+        }
+        catch (System.Exception exception)
+        {
+            UnityEngine.Debug.LogException(exception, behaviour);
+        }
     }
 
     private static System.Collections.Generic.IEnumerable<UnityEngine.Behaviour> FindVirtualControls()
