@@ -1,6 +1,9 @@
 name: Inspect Amanda confirmation UI scene bindings
 on:
   workflow_dispatch:
+  push:
+    branches: [main]
+    paths: [".github/workflows/inspect-confirmation-ui.yml"]
 permissions:
   contents: read
 jobs:
