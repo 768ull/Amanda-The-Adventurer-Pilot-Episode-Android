@@ -8,12 +8,12 @@ The patcher fails closed if the expected class, methods, field, or Unity assembl
 
 Build environment used by the APK workflow:
 
-- Android SDK Platform API 37 (Android 17 preview channel)
+- Android SDK Platform 37.2 and extension platform 37.2-ext25 (Android 17 QPR2, extension 25)
 - Android SDK Build Tools 37.0.0
 - JDK 27
 - .NET 11
 
-The Android platform package is installed for API 37 tooling, but the binary patch workflow preserves the original APK manifest and its existing target SDK. Updating targetSdkVersion requires a deliberate manifest migration and runtime testing on Android 17; it is not silently changed during APK repacking.
+The Android 17 SDK platform and extension 25 packages are installed in the build environment, but the binary patch workflow preserves the original APK manifest and its existing target SDK. Updating targetSdkVersion requires a deliberate manifest migration and runtime testing on Android 17; it is not silently changed during APK repacking.
 
 Run:
 
