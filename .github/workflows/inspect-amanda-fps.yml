@@ -38,6 +38,15 @@ jobs:
           } > "$RUNNER_TEMP/report/package-info.txt"
           test -s "$RUNNER_TEMP/managed/Assembly-CSharp.dll"
 
+      - name: Inspect serialized Unity scene control hierarchy
+        shell: bash
+        run: |
+          set -euo pipefail
+          python -m pip install --quiet UnityPy
+          mkdir -p "$RUNNER_TEMP/apk-data"
+          unzip -q "$RUNNER_TEMP/amanda.apk" 'assets/bin/Data/*' -d "$RUNNER_TEMP/apk-data"
+          python tools/inspect-unity-pause.py "$RUNNER_TEMP/apk-data/assets/bin/Data"
+
       - name: Decompile gameplay and Rewired input classes
         shell: bash
         run: |
