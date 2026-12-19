@@ -1,0 +1,79 @@
+name: Inspect Amanda Windows original pause logic
+
+on:
+  push:
+    paths:
+      - ".github/workflows/inspect-windows-original.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  inspect-windows-original:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - name: Prepare tools
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: "8.0.x"
+
+      - name: Download the original Windows release asset
+        shell: bash
+        run: |
+          set -euo pipefail
+          curl --location --fail --retry 4 --retry-all-errors \
+            "https://github.com/768ull/Amanda-The-Adventurer-Pilot-Episode-Android/releases/download/Amanda/Amanda.V1.4.2.zip" \
+            --output Amanda.V1.4.2.zip
+          echo "Downloaded archive:"
+          ls -lh Amanda.V1.4.2.zip
+          unzip -Z1 Amanda.V1.4.2.zip > archive-index.txt
+          echo "Archive entries: $(wc -l < archive-index.txt)"
+          grep -Ei '(^|/)(Assembly-CSharp|UnityEngine|.*\.dll$)' archive-index.txt | head -200 || true
+
+      - name: Extract Windows game archive
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir windows-game
+          unzip -q Amanda.V1.4.2.zip -d windows-game
+          find windows-game -type f -iname 'Assembly-CSharp.dll' -print | tee assembly-paths.txt
+          if ! grep -q 'Assembly-CSharp.dll' assembly-paths.txt; then
+            echo "Assembly-CSharp.dll was not found. Listing managed DLLs:"
+            find windows-game -type f -iname '*.dll' | head -300
+            exit 2
+          fi
+
+      - name: Install ILSpy command line
+        shell: bash
+        run: |
+          dotnet tool install --global ilspycmd
+          echo "$HOME/.dotnet/tools" >> "$GITHUB_PATH"
+
+      - name: Decompile original gameplay and pause scripts
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p analysis-output/decompiled
+          cp archive-index.txt assembly-paths.txt analysis-output/
+          while IFS= read -r dll; do
+            base="$(basename "$(dirname "$dll")")"
+            out="analysis-output/decompiled/$base"
+            mkdir -p "$out"
+            echo "Decompiling: $dll"
+            ilspycmd -p -o "$out" "$dll"
+          done < assembly-paths.txt
+          find analysis-output/decompiled -type f -name '*.cs' -print > analysis-output/source-files.txt
+          grep -RniE 'class (ConfirmationWindow|MainPauseScreen|MenuManager)|OpenConfirmationWindow|QuitButton|PauseGame|AcceptConfirmationButton|CloseConfirmationWindowButton|Pause Button' \
+            analysis-output/decompiled --include='*.cs' > analysis-output/pause-logic-matches.txt || true
+          echo "Relevant pause/quit matches:"
+          sed -n '1,240p' analysis-output/pause-logic-matches.txt || true
+
+      - name: Upload original Windows pause logic
+        uses: actions/upload-artifact@v4
+        with:
+          name: amanda-windows-original-pause-logic
+          path: analysis-output/
+          if-no-files-found: error
+          retention-days: 14
