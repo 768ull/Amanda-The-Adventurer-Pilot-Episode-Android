@@ -6,6 +6,15 @@ It disables the TextMeshPro value and the GameObject carrying the `ShowFPS` comp
 
 The patcher fails closed if the expected class, methods, field, or Unity assembly reference is missing. It does not attempt a blind string replacement.
 
+Build environment used by the APK workflow:
+
+- Android SDK Platform API 37 (Android 17 preview channel)
+- Android SDK Build Tools 37.0.0
+- JDK 27
+- .NET 11
+
+The Android platform package is installed for API 37 tooling, but the binary patch workflow preserves the original APK manifest and its existing target SDK. Updating targetSdkVersion requires a deliberate manifest migration and runtime testing on Android 17; it is not silently changed during APK repacking.
+
 Run:
 
 ```bash
